@@ -113,6 +113,9 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
 
     private fun handleMmj(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "ensureBtPermission" -> {
+                if (ensureBtPermission(result)) result.success(true)
+            }
             "bondedNames" -> result.success(mmjPrinter.bondedNames())
             "printPackets" -> {
                 if (!ensureBtPermission(result)) return

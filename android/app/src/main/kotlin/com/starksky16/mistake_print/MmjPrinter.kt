@@ -59,8 +59,20 @@ class MmjPrinter {
         val device = findPrinter() ?: return "未找到已配对的喵喵机（请先在系统设置里配对）"
         var socket: BluetoothSocket? = null
         return try {
-            socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
-            socket.connect()
+            // 先按标准 SPP 建链；部分廉价模块不实现服务记录查找，回落到 channel 1。
+            socket = try {
+                device.createRfcommSocketToServiceRecord(SPP_UUID).also { it.connect() }
+            } catch (primary: Exception) {
+                try {
+                    socket?.close()
+                } catch (_: Exception) {
+                }
+                val fallback = device.javaClass
+                    .getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                    .invoke(device, 1) as BluetoothSocket
+                fallback.connect()
+                fallback
+            }
             val out: OutputStream = socket.outputStream
             for (packet in packets) {
                 out.write(packet)

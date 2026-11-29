@@ -11,7 +11,8 @@ Future<void> showMmjSpikeDialog(BuildContext context) async {
   final MmjDirectPrinter printer = MmjDirectPrinter();
   String bonded = '';
   try {
-    bonded = await printer.bondedNames();
+    final bool granted = await printer.ensurePermission();
+    bonded = granted ? await printer.bondedNames() : '未授予蓝牙权限';
   } catch (e) {
     bonded = '读取失败：$e';
   }
@@ -65,14 +66,26 @@ Future<void> _run(
   messenger.showSnackBar(
     SnackBar(content: Text('正在直连打印（浓度 $density）…')),
   );
+  String result;
   try {
     await printer.printTestPattern(density: density);
-    messenger.showSnackBar(
-      SnackBar(content: Text('已发送（浓度 $density），看纸面效果')),
-    );
+    result = '已发送完成（浓度 $density）。\n若打印机没有反应，多半是：'
+        '① 喵喵机 App 仍占着连接（先强停它）；② 打印机睡眠；③ 设备选错。';
   } catch (e) {
-    messenger.showSnackBar(
-      SnackBar(content: Text('失败：$e')),
-    );
+    result = '发送失败（浓度 $density）：\n$e';
   }
+  if (!ctx.mounted) return;
+  await showDialog<void>(
+    context: ctx,
+    builder: (BuildContext c) => AlertDialog(
+      title: Text('E3 结果（浓度 $density）'),
+      content: SelectableText(result),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(c).pop(),
+          child: const Text('知道了'),
+        ),
+      ],
+    ),
+  );
 }

@@ -8,6 +8,12 @@ import 'mmj_protocol.dart';
 class MmjDirectPrinter {
   static const MethodChannel _channel = MethodChannel('mistake_print/mmj');
 
+  /// 提前申请蓝牙权限（API 31+ 为运行时权限）。
+  Future<bool> ensurePermission() async {
+    final bool? ok = await _channel.invokeMethod<bool>('ensureBtPermission');
+    return ok ?? false;
+  }
+
   /// 已配对设备名列表（排错用）。
   Future<String> bondedNames() async {
     final String? text = await _channel.invokeMethod<String>('bondedNames');
