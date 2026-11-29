@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 
 import '../domain/token.dart';
@@ -30,8 +32,14 @@ Widget renderDocument(
   String text,
   PaperProfile profile, {
   MathRenderer renderer = const FlutterMathRenderer(),
+  Map<String, ui.Image> figures = const <String, ui.Image>{},
 }) =>
-    DocumentView(tokens: tokenize(text), profile: profile, renderer: renderer);
+    DocumentView(
+      tokens: tokenize(text),
+      profile: profile,
+      renderer: renderer,
+      figures: figures,
+    );
 
 /// 把分词结果按 [profile] 的约束排成固定点阵宽度的列。
 ///
@@ -49,12 +57,20 @@ class DocumentView extends StatefulWidget {
     required this.tokens,
     required this.profile,
     this.renderer = const FlutterMathRenderer(),
+    this.figures = const <String, ui.Image>{},
     this.debugFormulaSink,
   });
 
   final List<Token> tokens;
   final PaperProfile profile;
   final MathRenderer renderer;
+
+  /// 题图 id → 已解码的位图。
+  ///
+  /// **必须是已解码的 `ui.Image`**：`Image.memory` 的解码是异步的，而离屏管线的
+  /// 「排版 → 绘制 → toImage」全程同步不排帧，异步解码的图首帧只会画出空白占位
+  /// （与 E6 的根号缺失同一类问题）。解码交给调用方在开拍之前完成。
+  final Map<String, ui.Image> figures;
 
   /// 非空时每个渲染出的公式片段都会上报一次宽度；生产路径恒为 null。
   @visibleForTesting
@@ -133,6 +149,10 @@ class _DocumentViewState extends State<DocumentView> {
           blocks.add(_paragraph(_mathSpans(token.value, display: true), align: TextAlign.center));
         case TokenKind.inlineMath:
           paragraph.addAll(_mathSpans(token.value, display: false));
+        case TokenKind.figure:
+          // 题图独立成块：与正文不共行，避免图被折行逻辑切开。
+          flush();
+          blocks.add(_figureBlock(token.value));
         case TokenKind.text:
           final List<String> lines = token.value.split('\n');
           for (int i = 0; i < lines.length; i++) {
@@ -146,6 +166,55 @@ class _DocumentViewState extends State<DocumentView> {
     }
     flush();
     return _withGaps(blocks);
+  }
+
+  /// 题图块：按档案的显示宽居中，高由位图纵横比决定。
+  ///
+  /// 图缺失时画一个细边框占位（并留一条告警），不让整题渲染失败；告警文案由
+  /// 调用方（输入页）另行汇总进预览页的提示条。
+  Widget _figureBlock(String id) {
+    final double width = _figureWidth();
+    final ui.Image? image = widget.figures[id];
+    if (image == null) {
+      debugPrint('[版式] 缺少题图 $id，已用占位框代替');
+      return Center(
+        child: SizedBox(
+          width: width,
+          height: width * 0.25,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: kInk,
+                width: widget.profile.minLineWidthPx.toDouble(),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final double height = width * image.height / image.width;
+    return Center(
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: RawImage(
+          image: image,
+          // 位图本身已按目标点宽栅格化，这里只在档案宽度变了时才需要缩放。
+          fit: BoxFit.fill,
+          filterQuality: FilterQuality.medium,
+        ),
+      ),
+    );
+  }
+
+  /// 题图显示宽：夹在版心宽度以内，防止档案被改坏后图冲出纸面。
+  double _figureWidth() {
+    final int configured = widget.profile.figureDisplayWidthPx;
+    final int maxWidth = widget.profile.printableDotsWidth;
+    final int effective = configured <= 0
+        ? maxWidth
+        : (configured > maxWidth ? maxWidth : configured);
+    return effective.toDouble();
   }
 
   /// 段间距：半个正文行高，取整以避免亚像素错位。

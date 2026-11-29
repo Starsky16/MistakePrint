@@ -10,7 +10,7 @@
 
 - **不做蓝牙 / BLE 通信**，不生成 ESC/POS、CPCL、TSPL 等打印机指令，不直接驱动打印机。
 - 不做设备配对、不接入喵喵机 SDK、不自动化其官方 App。
-- **不处理图片输入**（无图题、无扫描件）。
+- **不接受用户导入图片**（无扫描件、无截图题）。题图由表达式在应用内生成，不是图片输入。
 - 不做 OCR，不做题库管理，不做错题本业务。
 - 化学式（mhchem `\ce{}`）为后续增量，不阻塞首期。
 
@@ -21,6 +21,9 @@
 1. 打开 App，首页就是一个大输入框。把 AI 生成的错题解答**整段粘**进去即可：
    **裸 LaTeX**（没有 `$` 包裹的 `\frac`、`\log` 之类）会自动识别成公式，不需要手动补定界符；
    输入时输入框下方会实时显示「识别到 N 处公式」。
+   需要函数图像时，点输入框右上角的「插入函数图像」：每行填一条 `y=f(x)`
+   （最多 4 条，支持 `sin/cos/tan/sqrt/abs/exp/log/ln`，变量只能用 `x`），
+   生成预览后「插入」，题干里会出现 `[[fig1]]` 这样的引用；图会独立成块居中排版。
 2. 顶部切换输出模式：**「只打印题干」**或**「题干 + 解答」**（默认后者，选择会被记住）。
 3. 点「生成图片」，进入预览页。这一页会给出尺寸（点数）、黑点占比、排版轮数与耗时，
    以及预处理与降级提示（识别情况、未闭合的公式等）。
@@ -95,8 +98,10 @@ release 签名从 `android/key.properties` 引用（不入库、不含口令，�
 | [image](https://pub.dev/packages/image) 4.9.1 | 二值化与 1-bit PNG 编码 | MIT |
 | [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc) | 正文中文 | OFL-1.1 |
 | [STIX Two Math](https://github.com/google/fonts/tree/main/ofl/stixtwomath) | 数学符号兜底 | OFL-1.1 |
+| [JSXGraph](https://jsxgraph.org) 1.14.3 | 题图（函数图像）绘制，随包内置在 `assets/jsxgraph/` | LGPL-2.1 / MIT（本项目按 MIT 使用） |
+| [webview_flutter](https://pub.dev/packages/webview_flutter) 4.14.1 | 在离屏 WebView 里跑 JSXGraph 并把图栅格化 | BSD-3-Clause |
 
-`assets/fonts/` 下的字体各自附有原始 `OFL.txt`。
+`assets/fonts/` 下的字体各自附有原始 `OFL.txt`；`assets/jsxgraph/NOTICE.txt` 为 JSXGraph 的版权声明。
 
 ## AI 辅助声明
 

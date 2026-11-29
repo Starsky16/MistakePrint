@@ -1,6 +1,11 @@
 // 细线保护的默认游程长度直接取二值化模块的常量，避免同一份真相写两处。
 import '../render/raster/binarize.dart';
 
+/// 题图显示宽度的出厂默认值（打印点）。
+///
+/// 260 点是 384 点版心宽的约 2/3：图两侧留白，且与正文有明显层级差。
+const int kDefaultFigureDisplayWidthPx = 260;
+
 /// 超宽公式的处理策略（计划 §5.5 / Q9）。
 enum OversizeStrategy {
   /// 先用 TeX 规则断行，仍超宽才整体缩放。
@@ -36,6 +41,7 @@ class PaperProfile {
     required this.oversizeStrategy,
     required this.columns,
     required this.isCalibrated,
+    this.figureDisplayWidthPx = kDefaultFigureDisplayWidthPx,
   });
 
   final String id;
@@ -97,6 +103,9 @@ class PaperProfile {
   /// 历史字段：校准向导已移除，保留仅为兼容旧档案，不再有写入路径。
   final bool isCalibrated;
 
+  /// 题图显示宽度（打印点）。图在版式里独立成块，宽度不得超 [printableDotsWidth]。
+  final int figureDisplayWidthPx;
+
   /// 逐字段派生一份新档案（设置页写回与档位展开都靠它落地）。
   PaperProfile copyWith({
     String? id,
@@ -119,6 +128,7 @@ class PaperProfile {
     OversizeStrategy? oversizeStrategy,
     int? columns,
     bool? isCalibrated,
+    int? figureDisplayWidthPx,
   }) =>
       PaperProfile(
         id: id ?? this.id,
@@ -142,6 +152,8 @@ class PaperProfile {
         oversizeStrategy: oversizeStrategy ?? this.oversizeStrategy,
         columns: columns ?? this.columns,
         isCalibrated: isCalibrated ?? this.isCalibrated,
+        figureDisplayWidthPx:
+            figureDisplayWidthPx ?? this.figureDisplayWidthPx,
       );
 }
 

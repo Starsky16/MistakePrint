@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 
 import '../../profiles/paper_profile.dart';
@@ -58,9 +60,12 @@ class PrintRenderer {
 
   final OffscreenCanvas canvas;
 
+  /// [figures] 是题图 id → PNG 字节；会在这里先解码成 `ui.Image` 再进离屏管线
+  /// （异步解码必须发生在开拍之前，理由见 `DocumentView.figures` 的注释）。
   Future<PrintImage> render(
     String text,
     PaperProfile profile, {
+    Map<String, Uint8List> figures = const <String, Uint8List>{},
     RenderProgressCallback? onProgress,
   }) async {
     // 超长输入先拒绝：排版与光栅化都要按内容规模付代价，越早停越省。
@@ -73,13 +78,30 @@ class PrintRenderer {
     final Stopwatch watch = Stopwatch()..start();
     onProgress?.call(0.05, '准备');
 
-    // 排版权重较大（0.10~0.75），光栅化在引擎侧异步完成。
-    final OffscreenCapture shot = await canvas.capture(
-      child: renderDocument(text, profile),
-      widthDots: profile.printableDotsWidth,
-      onStage: (double progress, String stage) =>
-          onProgress?.call(0.10 + progress * 0.65, stage),
-    );
+    final Map<String, ui.Image> decoded = <String, ui.Image>{};
+    final OffscreenCapture shot;
+    try {
+      for (final MapEntry<String, Uint8List> entry in figures.entries) {
+        try {
+          decoded[entry.key] = await _decodePng(entry.value);
+        } catch (error) {
+          // 单张图坏了不该毁掉整道题：跳过它，版式层会画占位框。
+          debugPrint('[出图] 题图 ${entry.key} 解码失败，已跳过：$error');
+        }
+      }
+
+      // 排版权重较大（0.10~0.75），光栅化在引擎侧异步完成。
+      shot = await canvas.capture(
+        child: renderDocument(text, profile, figures: decoded),
+        widthDots: profile.printableDotsWidth,
+        onStage: (double progress, String stage) =>
+            onProgress?.call(0.10 + progress * 0.65, stage),
+      );
+    } finally {
+      for (final ui.Image image in decoded.values) {
+        image.dispose();
+      }
+    }
 
     onProgress?.call(0.80, '二值化与编码');
     final (Uint8List png, int blackDots) = await compute(
@@ -109,6 +131,17 @@ class PrintRenderer {
       elapsed: watch.elapsed,
       layoutPasses: shot.layoutPasses,
     );
+  }
+}
+
+/// PNG 字节 → `ui.Image`。
+Future<ui.Image> _decodePng(Uint8List bytes) async {
+  final ui.Codec codec = await ui.instantiateImageCodec(bytes);
+  try {
+    final ui.FrameInfo frame = await codec.getNextFrame();
+    return frame.image;
+  } finally {
+    codec.dispose();
   }
 }
 

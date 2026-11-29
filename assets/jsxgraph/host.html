@@ -7,53 +7,144 @@
 <script src="jsxgraphcore.js"></script>
 <style>
   html, body { margin: 0; padding: 0; background: #fff; }
-  #box { width: 640px; height: 640px; }
+  #box { background: #fff; }
 </style>
 </head>
 <body>
 <div id="box"></div>
 <script>
-// 离屏渲染宿主：由 Dart 侧调用 window.renderFigure(config) 并取回 SVG 字符串。
-// 只做三件事：建板、执行 JessieCode、把 <svg> 的 outerHTML 原样返回。
+// 题图渲染宿主：由 Dart 侧调用 window.renderFigure(config, token)。
+//
+// 为什么要栅格化：JSXGraph 的 SVG 里标注是 `<text>`，flutter_svg 不渲染它，
+// 直接用会丢字（结论见 tool/jsxgraph_spike/README.md）。所以这里建板后立刻把
+// SVG 画到 canvas 上再导成 PNG —— 文字交给浏览器自己的 SVG 光栅化器，中文与
+// 希腊字母都能出来，后续几何、电路、3D 也走同一条路。
+//
+// 板宽 = 目标打印点数（1 像素 = 1 打印点），不做缩放：这样 line/曲线宽度与二值化
+// 阈值都是确定的。
 let board = null;
-let renderCount = 0;
 
-window.renderFigure = function (config) {
+function post(payload) {
   try {
-    const cfg = typeof config === 'string' ? JSON.parse(config) : (config || {});
-    const el = document.getElementById('box');
-    if (board) {
-      try { JXG.JSXGraph.freeBoard(board); } catch (e) { /* 忽略重复释放 */ }
-      board = null;
-    }
-    el.innerHTML = '';
-
-    const bb = (cfg.boundingbox || '-5,5,5,-5').split(',').map(Number);
-    board = JXG.JSXGraph.initBoard('box', {
-      boundingbox: bb,
-      axis: cfg.axis !== false,
-      showNavigation: false,
-      showCopyright: false,
-      renderer: 'svg',
-      pan: { enabled: false },
-      zoom: { enabled: false }
-    });
-
-    if (cfg.jessieCode) {
-      board.jc.parse(cfg.jessieCode);
-    }
-    board.update();
-
-    const svg = el.querySelector('svg');
-    if (!svg) return 'ERR:未生成 SVG';
-    renderCount += 1;
-    return svg.outerHTML;
+    window.FlutterHost.postMessage(JSON.stringify(payload));
   } catch (e) {
-    return 'ERR:' + (e && e.message ? e.message : String(e));
+    // 通道没挂上（例如在桌面浏览器里打开本页）时静默丢弃
   }
+}
+
+// SVG 结构统计：Dart 侧拿 PNG 之后再想看「有没有残留 <text>」就靠它。
+function svgStats(svgText) {
+  const count = (pattern) => (svgText.match(pattern) || []).length;
+  return {
+    path: count(/<path[\s>]/g),
+    text: count(/<text[\s>]/g),
+    polygon: count(/<polygon[\s>]/g),
+    line: count(/<line[\s>]/g),
+    bytes: new TextEncoder().encode(svgText).length
+  };
+}
+
+// SVG 文本 → PNG dataURL，尺寸由调用方给定。
+function rasterize(svgText, widthPx, heightPx) {
+  return new Promise((resolve, reject) => {
+    const blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = widthPx;
+        canvas.height = heightPx;
+        const ctx = canvas.getContext('2d');
+        // 先铺白底：热敏纸是白底黑字，透明像素二值化后会整张变黑。
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, widthPx, heightPx);
+        ctx.drawImage(img, 0, 0, widthPx, heightPx);
+        URL.revokeObjectURL(url);
+        resolve(canvas.toDataURL('image/png'));
+      } catch (e) {
+        URL.revokeObjectURL(url);
+        reject(e);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('SVG 栅格化失败'));
+    };
+    img.src = url;
+  });
+}
+
+window.renderFigure = function (config, token) {
+  (async () => {
+    try {
+      const cfg = typeof config === 'string' ? JSON.parse(config) : (config || {});
+      const widthPx = Math.max(64, Math.min(2048, Math.round(cfg.widthPx || 384)));
+      const el = document.getElementById('box');
+      if (board) {
+        try { JXG.JSXGraph.freeBoard(board); } catch (e) { /* 忽略重复释放 */ }
+        board = null;
+      }
+      el.innerHTML = '';
+
+      const bb = (cfg.boundingbox || '-5,5,5,-5').split(',').map(Number);
+      if (bb.length !== 4 || bb.some((v) => !isFinite(v))) {
+        throw new Error('boundingbox 不合法：' + cfg.boundingbox);
+      }
+      const widthUnits = Math.abs(bb[2] - bb[0]);
+      const heightUnits = Math.abs(bb[3] - bb[1]);
+      if (!(widthUnits > 0) || !(heightUnits > 0)) {
+        throw new Error('boundingbox 宽高必须为正');
+      }
+      const heightPx = Math.max(32, Math.round((widthPx * heightUnits) / widthUnits));
+
+      el.style.width = widthPx + 'px';
+      el.style.height = heightPx + 'px';
+
+      // 板宽只有 384 点时默认的 12px 标注偏小，抬到 14。
+      JXG.Options.text.fontSize = 14;
+
+      board = JXG.JSXGraph.initBoard('box', {
+        boundingbox: bb,
+        axis: cfg.axis !== false,
+        showNavigation: false,
+        showCopyright: false,
+        renderer: 'svg',
+        pan: { enabled: false },
+        zoom: { enabled: false }
+      });
+
+      if (cfg.jessieCode) board.jc.parse(cfg.jessieCode);
+      board.update();
+
+      const svgEl = el.querySelector('svg');
+      if (!svgEl) throw new Error('未生成 SVG');
+      // 显式钉死尺寸，栅格化与 SVG 自身尺寸就不会打架。
+      svgEl.setAttribute('width', widthPx);
+      svgEl.setAttribute('height', heightPx);
+      const svgText = new XMLSerializer().serializeToString(svgEl);
+
+      const stat = svgStats(svgText);
+      const png = await rasterize(svgText, widthPx, heightPx);
+      post({
+        token: token,
+        ok: true,
+        png: png,
+        stat: stat,
+        widthPx: widthPx,
+        heightPx: heightPx
+      });
+    } catch (e) {
+      post({
+        token: token,
+        ok: false,
+        error: 'JS: ' + (e && e.message ? e.message : String(e))
+      });
+    }
+  })();
 };
 
-// 供探针判断脚本是否就绪
+// 供 Dart 侧判断脚本是否就绪（1MB 脚本的解析是异步的）。
 window.hostReady = function () {
   return (typeof JXG !== 'undefined' && !!JXG.JSXGraph) ? 'ready' : 'not-ready';
 };

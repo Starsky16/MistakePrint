@@ -164,8 +164,10 @@ class DeveloperSettingsPage extends StatelessWidget {
           const Divider(),
           _SectionHeader('题图管线（实验）'),
           ListTile(
-            title: const Text('JSXGraph 探针'),
-            subtitle: const Text('验证 WebView 内出图、SVG 文字是否转 path、flutter_svg 能否渲染'),
+            title: const Text('题图管线探针'),
+            subtitle: const Text(
+              '一次跑完「表达式 → JessieCode → WebView 栅格化 PNG → 离屏 1-bit 出图」',
+            ),
             trailing: const Icon(Icons.science_outlined),
             onTap: () => showFigureSpike(context),
           ),

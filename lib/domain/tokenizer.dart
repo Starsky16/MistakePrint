@@ -3,6 +3,10 @@ import 'token.dart';
 /// 可转义字符：`\$` `\\` `\{` `\}` 输出字面量，不改变状态（计划 §5.1）。
 const Set<String> _escapable = <String>{r'$', r'\', '{', '}'};
 
+/// 题图引用：`[[fig1]]`。id 限定为 `fig` 前缀 + 字母数字下划线连字符，
+/// 避免把 `[[注意]]` 这类普通方括号文本误判成引用。
+final RegExp _figurePattern = RegExp(r'\[\[(fig[0-9A-Za-z_-]+)\]\]');
+
 /// 把题干文本切成 `text` / `inlineMath` / `blockMath` 三类单元。
 ///
 /// 纯函数：不做 IO、不依赖 Flutter，可脱离渲染单独测试。
@@ -31,6 +35,17 @@ List<Token> tokenize(String input, {bool strict = false}) {
   int i = 0;
   while (i < input.length) {
     final String ch = input[i];
+
+    // 0) 题图引用优先：`[[fig1]]` 整体吃掉，里面的 `[` `]` 不再参与别的判断。
+    if (ch == '[' && input.startsWith('[[', i)) {
+      final Match? match = _figurePattern.matchAsPrefix(input, i);
+      if (match != null) {
+        flush();
+        tokens.add(Token(TokenKind.figure, match.group(1)!));
+        i = match.end;
+        continue;
+      }
+    }
 
     // 1) 转义：优先于一切定界符判断。
     if (ch == r'\' &&

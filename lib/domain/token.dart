@@ -8,6 +8,9 @@ enum TokenKind {
 
   /// 块级公式（`$$…$$` 或 `\[…\]`）。
   blockMath,
+
+  /// 题图引用（`[[figN]]`）：独立成块，内容从图形库取。
+  figure,
 }
 
 /// 分词结果中的一个单元。
@@ -18,14 +21,16 @@ class Token {
 
   final TokenKind kind;
 
-  /// [TokenKind.text] 时是字面量文本；公式时是**不含定界符**的 TeX 源码。
+  /// [TokenKind.text] 时是字面量文本；公式时是**不含定界符**的 TeX 源码；
+  /// [TokenKind.figure] 时是图形 id（不含方括号）。
   final String value;
 
   /// 需要提醒用户的问题（例如公式未闭合），正常为 null。
   final String? warning;
 
-  /// 是否为公式通道（行内或块级）。
-  bool get isMath => kind != TokenKind.text;
+  /// 是否为公式通道（行内或块级）。题图引用不是公式，不能并进公式分支。
+  bool get isMath =>
+      kind == TokenKind.inlineMath || kind == TokenKind.blockMath;
 
   @override
   String toString() => 'Token(${kind.name}, $value)';

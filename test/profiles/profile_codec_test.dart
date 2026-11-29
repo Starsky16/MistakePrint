@@ -144,4 +144,20 @@ void main() {
       expect(restored.threshold, kPaperangP1Default.threshold);
     }
   });
+
+  test('figureDisplayWidthPx 往返一致', () {
+    final PaperProfile profile =
+        kPaperangP1Default.copyWith(figureDisplayWidthPx: 320);
+    final PaperProfile? restored = decodeProfileJson(encodeProfileJson(profile));
+    expect(restored!.figureDisplayWidthPx, 320);
+  });
+
+  test('老存档缺 figureDisplayWidthPx 时回落默认 260', () {
+    final Map<String, dynamic> json =
+        jsonDecode(encodeProfileJson(kPaperangP1Default)) as Map<String, dynamic>
+          ..remove('figureDisplayWidthPx');
+    final PaperProfile? restored = decodeProfileJson(jsonEncode(json));
+    expect(restored!.figureDisplayWidthPx, kDefaultFigureDisplayWidthPx);
+    expect(restored.figureDisplayWidthPx, 260);
+  });
 }

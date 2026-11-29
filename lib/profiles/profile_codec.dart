@@ -32,6 +32,7 @@ String encodeProfileJson(PaperProfile profile) => jsonEncode(<String, Object?>{
       'oversizeStrategy': profile.oversizeStrategy.name,
       'columns': profile.columns,
       'isCalibrated': profile.isCalibrated,
+      'figureDisplayWidthPx': profile.figureDisplayWidthPx,
     });
 
 /// JSON 文本 → 档案；内容不可用时返回 null，**任何情况下都不抛**。
@@ -79,6 +80,11 @@ PaperProfile? decodeProfileJson(String source) {
     oversizeStrategy: _oversizeStrategy(raw['oversizeStrategy'], fallback),
     columns: _int(raw['columns'], fallback.columns),
     isCalibrated: _bool(raw['isCalibrated'], fallback.isCalibrated),
+    // 老版本存档没有这个键，按默认值回落，不改格式版本号。
+    figureDisplayWidthPx: _int(
+      raw['figureDisplayWidthPx'],
+      kDefaultFigureDisplayWidthPx,
+    ),
   );
 }
 
