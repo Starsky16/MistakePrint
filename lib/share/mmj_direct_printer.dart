@@ -59,4 +59,34 @@ class MmjDirectPrinter {
     final String? text = await _channel.invokeMethod<String>('lastResult');
     return text ?? '';
   }
+
+  /// 最小实验 A：只发一行全黑（48 字节）+ 走纸，不带任何前置命令。
+  Future<void> printSingleBlackLine() async {
+    final Uint8List row = Uint8List(MmjProtocol.kRowBytes)
+      ..fillRange(0, MmjProtocol.kRowBytes, 0xFF);
+    await _channel.invokeMethod<void>('printPackets', <String, Object>{
+      'packets': <Uint8List>[
+        MmjProtocol.imagePacket(row),
+        MmjProtocol.feedLinePacket(120),
+      ],
+      'gapMs': 40,
+      'density': 95,
+    });
+  }
+
+  /// 最小实验 B：只发图像（不加纸张类型/浓度前置）。
+  Future<void> printImageOnly(int density) async {
+    final Uint8List packed =
+        MmjProtocol.packRows(MmjProtocol.testPattern());
+    final List<Uint8List> chunks = MmjProtocol.chunk(packed);
+    await _channel.invokeMethod<void>('printPackets', <String, Object>{
+      'packets': <Uint8List>[
+        for (int i = 0; i < chunks.length; i++)
+          MmjProtocol.imagePacket(chunks[i], seq: i),
+        MmjProtocol.feedLinePacket(300),
+      ],
+      'gapMs': 40,
+      'density': density,
+    });
+  }
 }

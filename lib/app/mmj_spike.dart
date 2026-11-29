@@ -60,6 +60,14 @@ Future<void> showMmjSpikeDialog(BuildContext context) async {
           child: const Text('打印自测页'),
         ),
         TextButton(
+          onPressed: () => _runImageTest(ctx, context, printer, true),
+          child: const Text('实验A·单行'),
+        ),
+        TextButton(
+          onPressed: () => _runImageTest(ctx, context, printer, false),
+          child: const Text('实验B·仅图'),
+        ),
+        TextButton(
           onPressed: () => Navigator.of(ctx).pop(),
           child: const Text('关闭'),
         ),
@@ -127,6 +135,43 @@ Future<void> _probe(
     context: pageContext,
     builder: (BuildContext c) => AlertDialog(
       title: Text('E3 自检结果（$title）'),
+      content: SelectableText(text),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(c).pop(),
+          child: const Text('知道了'),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<void> _runImageTest(
+  BuildContext dialogCtx,
+  BuildContext pageContext,
+  MmjDirectPrinter printer,
+  bool singleLine,
+) async {
+  Navigator.of(dialogCtx).pop();
+  final String name = singleLine ? '实验A·单行全黑' : '实验B·只发图像';
+  final ScaffoldMessengerState messenger = ScaffoldMessenger.of(pageContext);
+  messenger.showSnackBar(SnackBar(content: Text('正在执行：$name…')));
+  String text;
+  try {
+    if (singleLine) {
+      await printer.printSingleBlackLine();
+    } else {
+      await printer.printImageOnly(MmjProtocol.densityDeep);
+    }
+    text = '$name：已发送完成。看出纸与点阵效果。';
+  } catch (e) {
+    text = '$name 失败：$e';
+  }
+  if (!pageContext.mounted) return;
+  await showDialog<void>(
+    context: pageContext,
+    builder: (BuildContext c) => AlertDialog(
+      title: Text('E3 $name'),
       content: SelectableText(text),
       actions: <Widget>[
         TextButton(
