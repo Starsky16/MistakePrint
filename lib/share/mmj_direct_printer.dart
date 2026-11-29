@@ -24,18 +24,8 @@ class MmjDirectPrinter {
   ///
   /// [density] 取 55 / 75 / 95（浅/中/深），对应官方 App 的浓度档。
   Future<void> printTestPattern({int density = MmjProtocol.densityDeep}) async {
-    final Uint8List packed =
-        MmjProtocol.packRows(MmjProtocol.testPattern());
-    final List<Uint8List> chunks = MmjProtocol.chunk(packed);
-
-    final List<Uint8List> packets = <Uint8List>[
-      MmjProtocol.paperTypePacket(),
-      MmjProtocol.densityPacket(density, seq: 1),
-      for (int i = 0; i < chunks.length; i++)
-        MmjProtocol.imagePacket(chunks[i], seq: 2 + i),
-      MmjProtocol.feedLinePacket(300, seq: 200),
-    ];
-
+    final List<Uint8List> packets =
+        MmjProtocol.testPrintPackets(density: density);
     await _channel.invokeMethod<void>('printPackets', <String, Object>{
       'packets': packets,
       'gapMs': 24,

@@ -164,4 +164,22 @@ class MmjProtocol {
     }
     return rows;
   }
+
+  /// 测试图的完整帧序列（paperType → density → 图像分片 → 走纸）。
+  ///
+  /// 注意 seq 的语义：它是**同一条指令内的分片序号**，每条指令都从 0 开始。
+  /// 早期版本误用全局递增序号，打印机对整串数据静默丢弃（2026-11-29 真机定位）。
+  static List<Uint8List> testPrintPackets({
+    int density = densityDeep,
+    int feedLines = 300,
+  }) {
+    final Uint8List packed = packRows(testPattern());
+    final List<Uint8List> chunks = chunk(packed);
+    return <Uint8List>[
+      paperTypePacket(),
+      densityPacket(density),
+      for (int i = 0; i < chunks.length; i++) imagePacket(chunks[i], seq: i),
+      feedLinePacket(feedLines),
+    ];
+  }
 }

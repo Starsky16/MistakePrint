@@ -71,4 +71,22 @@ void main() {
     final int ink = rows.expand((List<bool> r) => r).where((bool b) => b).length;
     expect(ink, greaterThan(1000));
   });
+
+  test('测试图帧序列：每条指令的 seq 都从 0 开始', () {
+    final List<Uint8List> packets = MmjProtocol.testPrintPackets();
+    // 首两条是 paperType / density，各 1 帧且 seq=0
+    expect(packets[0][1], MmjProtocol.cmdSetPaperType);
+    expect(packets[0][2], 0);
+    expect(packets[1][1], MmjProtocol.cmdSetDensity);
+    expect(packets[1][2], 0);
+    // 中间是图像分片，seq = 0..n-1
+    final int imageCount = packets.length - 3;
+    for (int i = 0; i < imageCount; i++) {
+      expect(packets[2 + i][1], MmjProtocol.cmdPrintData);
+      expect(packets[2 + i][2], i);
+    }
+    // 最后一帧走纸，seq 仍是 0
+    expect(packets.last[1], MmjProtocol.cmdFeedLine);
+    expect(packets.last[2], 0);
+  });
 }
