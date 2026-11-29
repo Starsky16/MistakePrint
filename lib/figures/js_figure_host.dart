@@ -53,8 +53,19 @@ class JsFigureHost {
       );
     }
     await _loadCompleter.future;
-    // 等脚本挂载（JSXGraph 解析 1MB 脚本在低端机可能要几百 ms）
-    _ready = true;
+    // loadFlutterAsset 只保证「导航已发起」，脚本 1MB 解析还要时间；
+    // 轮询 hostReady()，避免拿着未定义的 window.renderFigure 去调用（会得到 null）。
+    for (int i = 0; i < 40; i++) {
+      final Object raw = await _controller!.runJavaScriptReturningResult(
+        r'(typeof window.hostReady === "function") ? window.hostReady() : "not-ready"',
+      );
+      if (_unwrap(raw).contains('ready') && !_unwrap(raw).contains('not-ready')) {
+        _ready = true;
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    }
+    throw StateError('JSXGraph 宿主页未就绪（hostReady 超时）');
   }
 
   /// 渲染一段 JessieCode。
@@ -79,6 +90,12 @@ class JsFigureHost {
           await controller.runJavaScriptReturningResult('window.renderFigure($config)');
       watch.stop();
       final String text = _unwrap(raw);
+      if (text.isEmpty || text == 'null' || text == 'undefined') {
+        return FigureRenderResult(
+          error: '宿主返回空值（$text）——脚本可能未就绪',
+          elapsedMs: watch.elapsedMilliseconds,
+        );
+      }
       if (text.startsWith('ERR:')) {
         return FigureRenderResult(
           error: text.substring(4),
