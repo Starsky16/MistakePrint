@@ -79,6 +79,16 @@ class MmjDirectPrinter {
     return text ?? '';
   }
 
+  /// 扫描 RFCOMM 通道 1..8：各发一条查询电量帧，记录连接与回包。
+  Future<String> scanChannels() async {
+    final Uint8List probe = MmjProtocol.packet(16, 0, <int>[1]);
+    final String? text = await _channel.invokeMethod<String>(
+      'scanChannels',
+      <String, Object>{'probe': probe},
+    );
+    return text ?? '';
+  }
+
   /// 上一次 E3 打印的现场（跨崩溃保留）。
   Future<String> lastResult() async {
     final String? text = await _channel.invokeMethod<String>('lastResult');

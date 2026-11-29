@@ -72,6 +72,10 @@ Future<void> showMmjSpikeDialog(BuildContext context) async {
           child: const Text('诊断序列'),
         ),
         TextButton(
+          onPressed: () => _scanChannels(ctx, context, printer),
+          child: const Text('扫描通道'),
+        ),
+        TextButton(
           onPressed: () => Navigator.of(ctx).pop(),
           child: const Text('关闭'),
         ),
@@ -206,6 +210,36 @@ Future<void> _diagnose(
     context: pageContext,
     builder: (BuildContext c) => AlertDialog(
       title: const Text('E3 诊断序列结果'),
+      content: SingleChildScrollView(child: SelectableText(text)),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(c).pop(),
+          child: const Text('知道了'),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<void> _scanChannels(
+  BuildContext dialogCtx,
+  BuildContext pageContext,
+  MmjDirectPrinter printer,
+) async {
+  Navigator.of(dialogCtx).pop();
+  final ScaffoldMessengerState messenger = ScaffoldMessenger.of(pageContext);
+  messenger.showSnackBar(const SnackBar(content: Text('正在扫描 RFCOMM 通道…')));
+  String text;
+  try {
+    text = await printer.scanChannels();
+  } catch (e) {
+    text = '扫描异常：$e';
+  }
+  if (!pageContext.mounted) return;
+  await showDialog<void>(
+    context: pageContext,
+    builder: (BuildContext c) => AlertDialog(
+      title: const Text('E3 通道扫描'),
       content: SingleChildScrollView(child: SelectableText(text)),
       actions: <Widget>[
         TextButton(

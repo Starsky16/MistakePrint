@@ -213,4 +213,48 @@ class MmjPrinter {
             }
         }
     }
+
+    /**
+     * 通道扫描：依次尝试 RFCOMM channel 1..[maxChannel]，各发一条查询帧，
+     * 记录连接结果与是否收到回包。用于确认"打印数据通道"是否与"控制通道"不同。
+     */
+    @SuppressLint("MissingPermission")
+    fun scanChannels(probe: ByteArray, maxChannel: Int = 8, readTimeoutMs: Int = 600): String {
+        val device = findPrinter() ?: return "未找到已配对的喵喵机"
+        val sb = StringBuilder()
+        for (ch in 1..maxChannel) {
+            var socket: BluetoothSocket? = null
+            try {
+                socket = device.javaClass
+                    .getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                    .invoke(device, ch) as BluetoothSocket
+                socket.connect()
+                socket.outputStream.write(probe)
+                socket.outputStream.flush()
+                val holder = arrayOfNulls<String>(1)
+                val reader = Thread {
+                    try {
+                        val buf = ByteArray(256)
+                        val n = socket.inputStream.read(buf)
+                        if (n > 0) holder[0] = buf.take(n).joinToString(" ") { "%02X".format(it) }
+                    } catch (_: Throwable) {
+                    }
+                }
+                reader.start()
+                reader.join(readTimeoutMs.toLong())
+                sb.append("ch$ch：连接成功，")
+                    .append(holder[0] ?: "无回包")
+                    .append("\n")
+            } catch (e: Throwable) {
+                sb.append("ch$ch：连接失败（${e.javaClass.simpleName}）\n")
+            } finally {
+                try {
+                    socket?.close()
+                } catch (_: Exception) {
+                }
+                Thread.sleep(200)
+            }
+        }
+        return sb.toString()
+    }
 }

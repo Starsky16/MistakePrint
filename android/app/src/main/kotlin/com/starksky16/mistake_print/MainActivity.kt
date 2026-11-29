@@ -146,6 +146,20 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
                     runOnUiThread { result.success(text) }
                 }.start()
             }
+            "scanChannels" -> {
+                if (!ensureBtPermission(result)) return
+                val probe = call.argument<ByteArray>("probe")
+                if (probe == null) {
+                    result.error("bad_args", "缺少 probe 参数", null)
+                    return
+                }
+                Thread {
+                    val text = mmjPrinter.scanChannels(probe)
+                    getSharedPreferences("e3", MODE_PRIVATE)
+                        .edit().putString("last", text).apply()
+                    runOnUiThread { result.success(text) }
+                }.start()
+            }
             "lastResult" -> result.success(
                 getSharedPreferences("e3", MODE_PRIVATE).getString("last", "") ?: "",
             )
