@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'figure_spike.dart';
 import 'mmj_spike.dart';
 
 import '../profiles/paper_profile.dart';
@@ -159,6 +160,14 @@ class DeveloperSettingsPage extends StatelessWidget {
                   ),
               ],
             ),
+          ),
+          const Divider(),
+          _SectionHeader('题图管线（实验）'),
+          ListTile(
+            title: const Text('JSXGraph 探针'),
+            subtitle: const Text('验证 WebView 内出图、SVG 文字是否转 path、flutter_svg 能否渲染'),
+            trailing: const Icon(Icons.science_outlined),
+            onTap: () => showFigureSpike(context),
           ),
           const Divider(),
           _SectionHeader('E3 直连打印（实验）'),

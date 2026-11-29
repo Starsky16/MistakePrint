@@ -21,6 +21,9 @@ dependencies:
   image: 4.9.1
   # 应用私有目录（偏好与档案的落盘根）。
   path_provider: 2.1.6
+  # WebView 宿主：在离屏页面里跑 JSXGraph 出 SVG（题图管线，实验阶段）。
+  # 锁精确版本，避免 Android 侧 platform 实现漂移。
+  webview_flutter: 4.14.1
 
 dev_dependencies:
   flutter_test:
@@ -31,10 +34,14 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-  # OFL 字体与其许可证一起打包，满足 OFL-1.1 的分发要求。
   assets:
+    # OFL 字体与其许可证一起打包，满足 OFL-1.1 的分发要求。
     - assets/fonts/NotoSansSC-OFL.txt
     - assets/fonts/STIXTwoMath-OFL.txt
+    # 题图管线：JSXGraph 发行版与宿主页（WebView 内加载）
+    - assets/jsxgraph/jsxgraphcore.js
+    - assets/jsxgraph/host.html
+    - assets/jsxgraph/NOTICE.txt
 
   fonts:
     - family: NotoSansSC

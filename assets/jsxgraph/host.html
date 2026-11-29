@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JSXGraph 宿主</title>
+<script src="jsxgraphcore.js"></script>
+<style>
+  html, body { margin: 0; padding: 0; background: #fff; }
+  #box { width: 640px; height: 640px; }
+</style>
+</head>
+<body>
+<div id="box"></div>
+<script>
+// 离屏渲染宿主：由 Dart 侧调用 window.renderFigure(config) 并取回 SVG 字符串。
+// 只做三件事：建板、执行 JessieCode、把 <svg> 的 outerHTML 原样返回。
+let board = null;
+let renderCount = 0;
+
+window.renderFigure = function (config) {
+  try {
+    const cfg = typeof config === 'string' ? JSON.parse(config) : (config || {});
+    const el = document.getElementById('box');
+    if (board) {
+      try { JXG.JSXGraph.freeBoard(board); } catch (e) { /* 忽略重复释放 */ }
+      board = null;
+    }
+    el.innerHTML = '';
+
+    const bb = (cfg.boundingbox || '-5,5,5,-5').split(',').map(Number);
+    board = JXG.JSXGraph.initBoard('box', {
+      boundingbox: bb,
+      axis: cfg.axis !== false,
+      showNavigation: false,
+      showCopyright: false,
+      renderer: 'svg',
+      pan: { enabled: false },
+      zoom: { enabled: false }
+    });
+
+    if (cfg.jessieCode) {
+      board.jc.parse(cfg.jessieCode);
+    }
+    board.update();
+
+    const svg = el.querySelector('svg');
+    if (!svg) return 'ERR:未生成 SVG';
+    renderCount += 1;
+    return svg.outerHTML;
+  } catch (e) {
+    return 'ERR:' + (e && e.message ? e.message : String(e));
+  }
+};
+
+// 供探针判断脚本是否就绪
+window.hostReady = function () {
+  return (typeof JXG !== 'undefined' && !!JXG.JSXGraph) ? 'ready' : 'not-ready';
+};
+</script>
+</body>
+</html>
