@@ -36,15 +36,15 @@ Future<void> showMmjSpikeDialog(BuildContext context) async {
       ),
       actions: <Widget>[
         TextButton(
-          onPressed: () => _run(ctx, printer, MmjProtocol.densityLight),
+          onPressed: () => _run(ctx, context, printer, MmjProtocol.densityLight),
           child: const Text('浅 55'),
         ),
         TextButton(
-          onPressed: () => _run(ctx, printer, MmjProtocol.densityModerate),
+          onPressed: () => _run(ctx, context, printer, MmjProtocol.densityModerate),
           child: const Text('中 75'),
         ),
         TextButton(
-          onPressed: () => _run(ctx, printer, MmjProtocol.densityDeep),
+          onPressed: () => _run(ctx, context, printer, MmjProtocol.densityDeep),
           child: const Text('深 95'),
         ),
         TextButton(
@@ -57,15 +57,18 @@ Future<void> showMmjSpikeDialog(BuildContext context) async {
 }
 
 Future<void> _run(
-  BuildContext ctx,
+  BuildContext dialogCtx,
+  BuildContext pageContext,
   MmjDirectPrinter printer,
   int density,
 ) async {
-  Navigator.of(ctx).pop();
-  final ScaffoldMessengerState messenger = ScaffoldMessenger.of(ctx);
+  // 关掉浓度选择对话框；后续一律用页面 context（对话框 context 在 pop 后即失效）。
+  Navigator.of(dialogCtx).pop();
+  final ScaffoldMessengerState messenger = ScaffoldMessenger.of(pageContext);
   messenger.showSnackBar(
     SnackBar(content: Text('正在直连打印（浓度 $density）…')),
   );
+
   String result;
   try {
     await printer.printTestPattern(density: density);
@@ -74,9 +77,9 @@ Future<void> _run(
   } catch (e) {
     result = '发送失败（浓度 $density）：\n$e';
   }
-  if (!ctx.mounted) return;
+  if (!pageContext.mounted) return;
   await showDialog<void>(
-    context: ctx,
+    context: pageContext,
     builder: (BuildContext c) => AlertDialog(
       title: Text('E3 结果（浓度 $density）'),
       content: SelectableText(result),
