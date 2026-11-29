@@ -41,18 +41,24 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
 
     companion object {
         private const val CHANNEL = "mistake_print/gallery"
+        private const val CHANNEL_MMJ = "mistake_print/mmj"
         private const val ALBUM_DIR = "Pictures/MistakePrint"
         private const val ALBUM_NAME = "MistakePrint"
         private const val REQ_WRITE = 101
+        private const val REQ_BT = 102
         private const val MIME_PNG = "image/png"
     }
 
     private var pendingPermission: MethodChannel.Result? = null
+    private var pendingBt: MethodChannel.Result? = null
+    private val mmjPrinter = MmjPrinter()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler(this)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_MMJ)
+            .setMethodCallHandler { call, result -> handleMmj(call, result) }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -103,6 +109,43 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
         }
     }
 
+    // ===== E3 直连打印（实验）=====
+
+    private fun handleMmj(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "bondedNames" -> result.success(mmjPrinter.bondedNames())
+            "printPackets" -> {
+                if (!ensureBtPermission(result)) return
+                val packets = call.argument<List<ByteArray>>("packets")
+                val gapMs = (call.argument<Int>("gapMs") ?: 24).toLong()
+                if (packets == null) {
+                    result.error("bad_args", "缺少 packets 参数", null)
+                    return
+                }
+                Thread {
+                    val err = mmjPrinter.write(packets, gapMs)
+                    runOnUiThread {
+                        if (err.isEmpty()) result.success(true)
+                        else result.error("mmj_failed", err, null)
+                    }
+                }.start()
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun ensureBtPermission(result: MethodChannel.Result): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return true
+        }
+        pendingBt = result
+        requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), REQ_BT)
+        return false
+    }
+
     // ===== 权限（仅 API 24–28 需要）=====
 
     private fun ensureWritePermission(result: MethodChannel.Result) {
@@ -134,6 +177,12 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
                 grantResults[0] == PackageManager.PERMISSION_GRANTED
             pendingPermission?.success(granted)
             pendingPermission = null
+        }
+        if (requestCode == REQ_BT) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pendingBt?.success(granted)
+            pendingBt = null
         }
     }
 

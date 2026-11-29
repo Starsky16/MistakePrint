@@ -1,0 +1,80 @@
+package com.starksky16.mistake_print
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothSocket
+import java.io.OutputStream
+import java.util.UUID
+
+/**
+ * 喵喵机 P1 直连打印（E3 实验）。
+ *
+ * 只做一件事：把 Dart 侧拼好的字节帧按顺序写进经典蓝牙 SPP。协议细节全在
+ * `lib/share/mmj_protocol.dart`（可在纯 Dart 单测里锁死），这里不重复实现。
+ */
+class MmjPrinter {
+
+    companion object {
+        /** SPP（Serial Port Profile）标准 UUID。 */
+        private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+
+        /** 已配对设备名的候选关键字（大小写无关）。 */
+        private val NAME_HINTS = listOf("paperang", "mmj", "miaomiao", "喵喵")
+    }
+
+    /** 在已配对设备里找喵喵机；找不到就退回第一个已配对设备。 */
+    @SuppressLint("MissingPermission")
+    fun findPrinter(): BluetoothDevice? {
+        val adapter: BluetoothAdapter = BluetoothAdapter.getDefaultAdapter() ?: return null
+        if (!adapter.isEnabled) return null
+        val bonded: Set<BluetoothDevice> = adapter.bondedDevices ?: return null
+        if (bonded.isEmpty()) return null
+        val hit = bonded.firstOrNull { d ->
+            val name = (d.name ?: "").lowercase()
+            NAME_HINTS.any { name.contains(it) }
+        }
+        return hit ?: bonded.first()
+    }
+
+    /** 已配对设备名列表，供 UI 显示与排错。 */
+    @SuppressLint("MissingPermission")
+    fun bondedNames(): String {
+        val adapter: BluetoothAdapter = BluetoothAdapter.getDefaultAdapter() ?: return "无蓝牙"
+        if (!adapter.isEnabled) return "蓝牙未开启"
+        val bonded = adapter.bondedDevices ?: return "无已配对设备"
+        if (bonded.isEmpty()) return "无已配对设备"
+        return bonded.joinToString("；") { "${it.name} (${it.address})" }
+    }
+
+    /**
+     * 连接并顺序写出所有帧。
+     *
+     * @param packets 每项是一整帧（含帧头与 CRС），按顺序写出
+     * @param gapMs   帧间停顿；打印点阵时给设备留出缓冲时间
+     * @return 空串表示成功，否则是中文错误说明
+     */
+    @SuppressLint("MissingPermission")
+    fun write(packets: List<ByteArray>, gapMs: Long): String {
+        val device = findPrinter() ?: return "未找到已配对的喵喵机（请先在系统设置里配对）"
+        var socket: BluetoothSocket? = null
+        return try {
+            socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
+            socket.connect()
+            val out: OutputStream = socket.outputStream
+            for (packet in packets) {
+                out.write(packet)
+                out.flush()
+                if (gapMs > 0) Thread.sleep(gapMs)
+            }
+            ""
+        } catch (e: Exception) {
+            "发送失败：${e.javaClass.simpleName} ${e.message ?: ""}"
+        } finally {
+            try {
+                socket?.close()
+            } catch (_: Exception) {
+            }
+        }
+    }
+}
