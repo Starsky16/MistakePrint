@@ -25,6 +25,9 @@ jobs:
   build:
     name: Build & publish dev-build prerelease
     runs-on: ubuntu-latest
+    env:
+      # 未配置签名 secrets 时为空，后面的「Require release keystore」直接失败。
+      HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     # 非 [build] 提交不构建：手动触发不受此限制。
     # 不用 exit 78：GitHub Actions 里任何非零退出码都记 failure（neutral 是 Azure DevOps 语义），
     # job 级 if 才能真正显示 skipped 且 run 保持绿色（2026-10-04 实证）。
@@ -48,9 +51,35 @@ jobs:
       - name: Resolve dependencies
         run: flutter pub get
 
-      # dev 包一律使用 debug 签名，不还原正式签名材料。
-      # DEV_BUILD=true 让包名追加 .dev 后缀，dev 包成为独立应用，可与正式版并存。
-      - name: Build release-mode APKs (debug signing)
+      # 2026-11-29 起 dev 包改用正式签名（与 release-apk.yml 同一套 secrets）：
+      # package 名已由 DEV_BUILD 追加 .dev 后缀，签名相同不会覆盖正式版，但能让
+      # 后续 dev 构建互相覆盖升级——debug 签名每次 runner 重新生成，导致每个
+      # dev 包都必须先卸载才能装下一个（实测踩了很多次）。
+      # 没有 secrets 时不静默回落 debug 签名：直接失败，避免产出"装不上"的包。
+      - name: Require release keystore
+        if: env.HAS_KEYSTORE != 'true'
+        run: |
+          echo "::error::缺少 ANDROID_KEYSTORE_BASE64，无法用正式签名构建 dev 包"
+          exit 1
+
+      - name: Restore release keystore
+        working-directory: android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/mistake_print-release.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/mistake_print-release.jks"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > key.properties
+          echo "已写入 android/key.properties（keystore: $RUNNER_TEMP/mistake_print-release.jks）"
+
+      - name: Build release-mode APKs (release signing)
         env:
           DEV_BUILD: 'true'
         run: flutter build apk --release --split-per-abi
@@ -68,7 +97,7 @@ jobs:
             echo "- 提交：${GITHUB_SHA::7} $(git log -1 --format=%s)"
             echo "- 构建时间：$(date -u '+%Y-%m-%d %H:%M UTC')"
             echo "- 稳定版请用 [正式 Release](https://github.com/${GITHUB_REPOSITORY}/releases/latest)"
-            echo "- ⚠️ debug 签名 + 包名 .dev 后缀：dev 包是独立应用，可与正式版并存安装（数据互不相通）"
+            echo "- dev 包：**正式签名** + 包名 `.dev` 后缀 —— 与正式版并存安装、数据互不相通，且后续 dev 构建可直接覆盖升级"
           } > "$RUNNER_TEMP/notes.md"
           gh release create dev-build \
             --target "$GITHUB_SHA" \
