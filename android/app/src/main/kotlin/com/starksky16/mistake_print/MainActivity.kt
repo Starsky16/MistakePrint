@@ -131,6 +131,21 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
                     runOnUiThread { result.success(text) }
                 }.start()
             }
+            "probeSequence" -> {
+                if (!ensureBtPermission(result)) return
+                val steps = call.argument<List<ByteArray>>("steps")
+                val labels = call.argument<List<String>>("labels") ?: emptyList()
+                if (steps == null) {
+                    result.error("bad_args", "缺少 steps 参数", null)
+                    return
+                }
+                Thread {
+                    val text = mmjPrinter.probeSequence(steps, labels)
+                    getSharedPreferences("e3", MODE_PRIVATE)
+                        .edit().putString("last", text).apply()
+                    runOnUiThread { result.success(text) }
+                }.start()
+            }
             "lastResult" -> result.success(
                 getSharedPreferences("e3", MODE_PRIVATE).getString("last", "") ?: "",
             )

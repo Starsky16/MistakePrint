@@ -68,6 +68,10 @@ Future<void> showMmjSpikeDialog(BuildContext context) async {
           child: const Text('实验B·仅图'),
         ),
         TextButton(
+          onPressed: () => _diagnose(ctx, context, printer),
+          child: const Text('诊断序列'),
+        ),
+        TextButton(
           onPressed: () => Navigator.of(ctx).pop(),
           child: const Text('关闭'),
         ),
@@ -173,6 +177,36 @@ Future<void> _runImageTest(
     builder: (BuildContext c) => AlertDialog(
       title: Text('E3 $name'),
       content: SelectableText(text),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(c).pop(),
+          child: const Text('知道了'),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<void> _diagnose(
+  BuildContext dialogCtx,
+  BuildContext pageContext,
+  MmjDirectPrinter printer,
+) async {
+  Navigator.of(dialogCtx).pop();
+  final ScaffoldMessengerState messenger = ScaffoldMessenger.of(pageContext);
+  messenger.showSnackBar(const SnackBar(content: Text('正在跑诊断序列…')));
+  String text;
+  try {
+    text = await printer.diagnose();
+  } catch (e) {
+    text = '诊断异常：$e';
+  }
+  if (!pageContext.mounted) return;
+  await showDialog<void>(
+    context: pageContext,
+    builder: (BuildContext c) => AlertDialog(
+      title: const Text('E3 诊断序列结果'),
+      content: SingleChildScrollView(child: SelectableText(text)),
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.of(c).pop(),

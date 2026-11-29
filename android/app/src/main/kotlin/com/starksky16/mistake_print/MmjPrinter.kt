@@ -152,4 +152,65 @@ class MmjPrinter {
             }
         }
     }
+
+    /**
+     * 诊断序列：逐条发送并读回包，聚合为可读文本。
+     * 用来判断设备到底执行/应答了哪些命令（对比"是否出纸"）。
+     */
+    @SuppressLint("MissingPermission")
+    fun probeSequence(
+        steps: List<ByteArray>,
+        labels: List<String>,
+        gapMs: Long = 350,
+        readTimeoutMs: Int = 700,
+    ): String {
+        val device = findPrinter() ?: return "未找到已配对的喵喵机"
+        var socket: BluetoothSocket? = null
+        val sb = StringBuilder()
+        return try {
+            socket = try {
+                device.createRfcommSocketToServiceRecord(SPP_UUID).also { it.connect() }
+            } catch (primary: Exception) {
+                try {
+                    socket?.close()
+                } catch (_: Exception) {
+                }
+                val fallback = device.javaClass
+                    .getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                    .invoke(device, 1) as BluetoothSocket
+                fallback.connect()
+                fallback
+            }
+            val sock: BluetoothSocket = socket ?: return "未建立连接"
+            val out: OutputStream = sock.outputStream
+            for (i in steps.indices) {
+                out.write(steps[i])
+                out.flush()
+                Thread.sleep(gapMs)
+                val holder = arrayOfNulls<String>(1)
+                val reader = Thread {
+                    try {
+                        val buf = ByteArray(512)
+                        val n = sock.inputStream.read(buf)
+                        if (n > 0) holder[0] = buf.take(n).joinToString(" ") { "%02X".format(it) }
+                    } catch (_: Throwable) {
+                    }
+                }
+                reader.start()
+                reader.join(readTimeoutMs.toLong())
+                sb.append(labels.getOrElse(i) { "步骤${i + 1}" })
+                    .append("：")
+                    .append(holder[0] ?: "无回包")
+                    .append("\n")
+            }
+            sb.toString()
+        } catch (e: Throwable) {
+            "诊断失败：${e.javaClass.simpleName} ${e.message ?: ""}"
+        } finally {
+            try {
+                socket?.close()
+            } catch (_: Exception) {
+            }
+        }
+    }
 }

@@ -54,6 +54,31 @@ class MmjDirectPrinter {
     return text ?? '';
   }
 
+  /// 诊断序列：纸张类型 → 浓度 → 走纸 → 单行点阵，逐条读回包。
+  Future<String> diagnose() async {
+    final Uint8List row = Uint8List(MmjProtocol.kRowBytes)
+      ..fillRange(0, MmjProtocol.kRowBytes, 0xFF);
+    final List<Uint8List> steps = <Uint8List>[
+      MmjProtocol.paperTypePacket(),
+      MmjProtocol.densityPacket(MmjProtocol.densityDeep),
+      MmjProtocol.feedLinePacket(50),
+      MmjProtocol.imagePacket(row),
+      MmjProtocol.feedLinePacket(50),
+    ];
+    final List<String> labels = <String>[
+      '纸张类型',
+      '浓度95',
+      '走纸50',
+      '单行点阵',
+      '再走纸50',
+    ];
+    final String? text = await _channel.invokeMethod<String>(
+      'probeSequence',
+      <String, Object>{'steps': steps, 'labels': labels},
+    );
+    return text ?? '';
+  }
+
   /// 上一次 E3 打印的现场（跨崩溃保留）。
   Future<String> lastResult() async {
     final String? text = await _channel.invokeMethod<String>('lastResult');
