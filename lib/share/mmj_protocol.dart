@@ -26,12 +26,15 @@ class MmjProtocol {
   static const int densityDeep = 95;
 
   /// 组装一帧。帧长 = 5 + payload + 4 + 1。
-  static Uint8List packet(int cmd, int seq, List<int> payload) {
+  ///
+  /// 第三个字节是 **packet_remain**（本帧之后还剩几帧），不是自增序号：
+  /// 2026-11-29 真机证实，按序号发送会被 P1L 固件整串丢弃。
+  static Uint8List packet(int cmd, int packetRemain, List<int> payload) {
     final int len = payload.length;
     final Uint8List out = Uint8List(10 + len);
     out[0] = 0x02;
     out[1] = cmd & 0xFF;
-    out[2] = seq & 0xFF;
+    out[2] = packetRemain & 0xFF;
     out[3] = len & 0xFF;
     out[4] = (len >> 8) & 0xFF;
     out.setRange(5, 5 + len, payload);
@@ -68,17 +71,17 @@ class MmjProtocol {
   }
 
   /// 浓度帧（payload 单字节）。
-  static Uint8List densityPacket(int density, {int seq = 0}) =>
-      packet(cmdSetDensity, seq, <int>[density & 0xFF]);
+  static Uint8List densityPacket(int density, {int remain = 0}) =>
+      packet(cmdSetDensity, remain, <int>[density & 0xFF]);
 
   /// 纸张类型帧（payload 单字节，0 = 普通纸）。
-  static Uint8List paperTypePacket({int paperType = 0, int seq = 0}) =>
-      packet(cmdSetPaperType, seq, <int>[paperType & 0xFF]);
+  static Uint8List paperTypePacket({int paperType = 0, int remain = 0}) =>
+      packet(cmdSetPaperType, remain, <int>[paperType & 0xFF]);
 
   /// 走纸帧（payload 为 u16 LE 行数）。
-  static Uint8List feedLinePacket(int lines, {int seq = 0}) => packet(
+  static Uint8List feedLinePacket(int lines, {int remain = 0}) => packet(
         cmdFeedLine,
-        seq,
+        remain,
         <int>[lines & 0xFF, (lines >> 8) & 0xFF],
       );
 
@@ -97,11 +100,11 @@ class MmjProtocol {
   }
 
   /// 发图帧：整幅点阵一次下发（调用方负责按 2016 字节分片）。
-  static Uint8List imagePacket(Uint8List packed, {int seq = 0}) =>
-      packet(cmdPrintData, seq, packed);
+  static Uint8List imagePacket(Uint8List packed, {int remain = 0}) =>
+      packet(cmdPrintData, remain, packed);
 
-  /// 按 2016 字节切片（设备单帧上限）。
-  static List<Uint8List> chunk(Uint8List data, {int max = 2016}) {
+  /// 按 1008 字节切片（固件单帧上限 1023，取 48 的整数倍 = 21 行）。
+  static List<Uint8List> chunk(Uint8List data, {int max = 1008}) {
     final List<Uint8List> out = <Uint8List>[];
     for (int i = 0; i < data.length; i += max) {
       final int end = (i + max < data.length) ? i + max : data.length;
@@ -178,7 +181,9 @@ class MmjProtocol {
     return <Uint8List>[
       paperTypePacket(),
       densityPacket(density),
-      for (int i = 0; i < chunks.length; i++) imagePacket(chunks[i], seq: i),
+      feedLinePacket(50),
+      for (int i = 0; i < chunks.length; i++)
+        imagePacket(chunks[i], remain: chunks.length - 1 - i),
       feedLinePacket(feedLines),
     ];
   }

@@ -82,7 +82,7 @@ class MmjDirectPrinter {
     await _channel.invokeMethod<void>('printPackets', <String, Object>{
       'packets': <Uint8List>[
         for (int i = 0; i < chunks.length; i++)
-          MmjProtocol.imagePacket(chunks[i], seq: i),
+          MmjProtocol.imagePacket(chunks[i], remain: chunks.length - 1 - i),
         MmjProtocol.feedLinePacket(300),
       ],
       'gapMs': 40,
