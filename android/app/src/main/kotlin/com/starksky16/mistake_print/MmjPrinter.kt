@@ -122,18 +122,26 @@ class MmjPrinter {
                 out.write(p)
                 out.flush()
             }
-            sock.setSoTimeout(readTimeoutMs)
-            val buf = ByteArray(512)
-            val n = try {
-                sock.inputStream.read(buf)
-            } catch (e: java.io.IOException) {
-                -1
+            // BluetoothSocket 没有可用的读超时 API：用独立读线程 + join 限时。
+            val holder = arrayOfNulls<String>(1)
+            val reader = Thread {
+                try {
+                    val buf = ByteArray(512)
+                    val n = sock.inputStream.read(buf)
+                    if (n > 0) {
+                        holder[0] = buf.take(n).joinToString(" ") { "%02X".format(it) }
+                    }
+                } catch (_: Throwable) {
+                    // 关闭 socket 会让读线程抛异常退出，属预期
+                }
             }
-            if (n <= 0) {
-                "${device.name ?: "?"}：无回包（${readTimeoutMs}ms 超时）——帧被丢弃或设备在睡眠"
+            reader.start()
+            reader.join(readTimeoutMs.toLong())
+            val data = holder[0]
+            if (data == null) {
+                "${device.name ?: "?"}：无回包（${readTimeoutMs}ms）——帧可能被丢弃，或设备在睡眠"
             } else {
-                "${device.name ?: "?"}：回包 $n 字节 " +
-                    buf.take(n).joinToString(" ") { "%02X".format(it) }
+                "${device.name ?: "?"}：回包 ${data.split(" ").size} 字节 $data"
             }
         } catch (e: Throwable) {
             "自检失败：${e.javaClass.simpleName} ${e.message ?: ""}"
