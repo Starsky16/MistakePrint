@@ -122,7 +122,7 @@ class MmjPrinter {
                 out.write(p)
                 out.flush()
             }
-            sock.soTimeout = readTimeoutMs
+            sock.setSoTimeout(readTimeoutMs)
             val buf = ByteArray(512)
             val n = try {
                 sock.inputStream.read(buf)
