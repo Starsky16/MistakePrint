@@ -48,8 +48,16 @@ Future<void> showMmjSpikeDialog(BuildContext context) async {
           child: const Text('深 95'),
         ),
         TextButton(
-          onPressed: () => _probe(ctx, context, printer),
-          child: const Text('自检·查电量'),
+          onPressed: () => _probe(ctx, context, printer, '电量', 16, <int>[1]),
+          child: const Text('查电量'),
+        ),
+        TextButton(
+          onPressed: () => _probe(ctx, context, printer, '型号', 6, <int>[1]),
+          child: const Text('查型号'),
+        ),
+        TextButton(
+          onPressed: () => _probe(ctx, context, printer, '自测页', 27, <int>[0]),
+          child: const Text('打印自测页'),
         ),
         TextButton(
           onPressed: () => Navigator.of(ctx).pop(),
@@ -101,13 +109,16 @@ Future<void> _probe(
   BuildContext dialogCtx,
   BuildContext pageContext,
   MmjDirectPrinter printer,
+  String title,
+  int cmd,
+  List<int> payload,
 ) async {
   Navigator.of(dialogCtx).pop();
   final ScaffoldMessengerState messenger = ScaffoldMessenger.of(pageContext);
-  messenger.showSnackBar(const SnackBar(content: Text('正在查询打印机…')));
+  messenger.showSnackBar(SnackBar(content: Text('正在执行：$title…')));
   String text;
   try {
-    text = await printer.probeBattery();
+    text = await printer.probeCommand(cmd, payload);
   } catch (e) {
     text = '自检异常：$e';
   }
@@ -115,7 +126,7 @@ Future<void> _probe(
   await showDialog<void>(
     context: pageContext,
     builder: (BuildContext c) => AlertDialog(
-      title: const Text('E3 自检结果'),
+      title: Text('E3 自检结果（$title）'),
       content: SelectableText(text),
       actions: <Widget>[
         TextButton(

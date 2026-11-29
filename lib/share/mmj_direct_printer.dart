@@ -33,6 +33,16 @@ class MmjDirectPrinter {
     });
   }
 
+  /// 通用自检：发一条指令帧并读回包（返回十六进制）。
+  Future<String> probeCommand(int cmd, List<int> payload) async {
+    final List<Uint8List> packets = <Uint8List>[
+      MmjProtocol.packet(cmd, 0, payload),
+    ];
+    final String? text = await _channel
+        .invokeMethod<String>('probe', <String, Object>{'packets': packets});
+    return text ?? '';
+  }
+
   /// 连通性自检：发「查询电量」帧并读回包。
   Future<String> probeBattery() async {
     final List<int> payload = <int>[1];
