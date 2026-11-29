@@ -39,6 +39,24 @@ class MmjDirectPrinter {
     await _channel.invokeMethod<void>('printPackets', <String, Object>{
       'packets': packets,
       'gapMs': 24,
+      'density': density,
     });
+  }
+
+  /// 连通性自检：发「查询电量」帧并读回包。
+  Future<String> probeBattery() async {
+    final List<int> payload = <int>[1];
+    final List<Uint8List> packets = <Uint8List>[
+      MmjProtocol.packet(16, 0, payload),
+    ];
+    final String? text = await _channel
+        .invokeMethod<String>('probe', <String, Object>{'packets': packets});
+    return text ?? '';
+  }
+
+  /// 上一次 E3 打印的现场（跨崩溃保留）。
+  Future<String> lastResult() async {
+    final String? text = await _channel.invokeMethod<String>('lastResult');
+    return text ?? '';
   }
 }

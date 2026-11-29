@@ -48,6 +48,10 @@ Future<void> showMmjSpikeDialog(BuildContext context) async {
           child: const Text('深 95'),
         ),
         TextButton(
+          onPressed: () => _probe(ctx, context, printer),
+          child: const Text('自检·查电量'),
+        ),
+        TextButton(
           onPressed: () => Navigator.of(ctx).pop(),
           child: const Text('关闭'),
         ),
@@ -83,6 +87,36 @@ Future<void> _run(
     builder: (BuildContext c) => AlertDialog(
       title: Text('E3 结果（浓度 $density）'),
       content: SelectableText(result),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(c).pop(),
+          child: const Text('知道了'),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<void> _probe(
+  BuildContext dialogCtx,
+  BuildContext pageContext,
+  MmjDirectPrinter printer,
+) async {
+  Navigator.of(dialogCtx).pop();
+  final ScaffoldMessengerState messenger = ScaffoldMessenger.of(pageContext);
+  messenger.showSnackBar(const SnackBar(content: Text('正在查询打印机…')));
+  String text;
+  try {
+    text = await printer.probeBattery();
+  } catch (e) {
+    text = '自检异常：$e';
+  }
+  if (!pageContext.mounted) return;
+  await showDialog<void>(
+    context: pageContext,
+    builder: (BuildContext c) => AlertDialog(
+      title: const Text('E3 自检结果'),
+      content: SelectableText(text),
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.of(c).pop(),

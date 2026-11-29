@@ -117,6 +117,23 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
                 if (ensureBtPermission(result)) result.success(true)
             }
             "bondedNames" -> result.success(mmjPrinter.bondedNames())
+            "probe" -> {
+                if (!ensureBtPermission(result)) return
+                val packets = call.argument<List<ByteArray>>("packets")
+                if (packets == null) {
+                    result.error("bad_args", "缺少 packets 参数", null)
+                    return
+                }
+                Thread {
+                    val text = mmjPrinter.probe(packets)
+                    getSharedPreferences("e3", MODE_PRIVATE)
+                        .edit().putString("last", text).apply()
+                    runOnUiThread { result.success(text) }
+                }.start()
+            }
+            "lastResult" -> result.success(
+                getSharedPreferences("e3", MODE_PRIVATE).getString("last", "") ?: "",
+            )
             "printPackets" -> {
                 if (!ensureBtPermission(result)) return
                 val packets = call.argument<List<ByteArray>>("packets")
@@ -125,8 +142,15 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
                     result.error("bad_args", "缺少 packets 参数", null)
                     return
                 }
+                val density = call.argument<Int>("density") ?: 0
+                val prefs = getSharedPreferences("e3", MODE_PRIVATE)
+                prefs.edit().putString("last", "开始打印（浓度 $density）").apply()
                 Thread {
-                    val err = mmjPrinter.write(packets, gapMs)
+                    val err = mmjPrinter.write(packets, gapMs) { stage ->
+                        prefs.edit().putString("last", stage).apply()
+                    }
+                    val finalMsg = if (err.isEmpty()) "写入完成（浓度 $density）" else err
+                    prefs.edit().putString("last", finalMsg).apply()
                     runOnUiThread {
                         if (err.isEmpty()) result.success(true)
                         else result.error("mmj_failed", err, null)

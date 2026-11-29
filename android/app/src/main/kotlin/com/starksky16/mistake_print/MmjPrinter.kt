@@ -55,11 +55,54 @@ class MmjPrinter {
      * @return 空串表示成功，否则是中文错误说明
      */
     @SuppressLint("MissingPermission")
-    fun write(packets: List<ByteArray>, gapMs: Long): String {
+    fun write(packets: List<ByteArray>, gapMs: Long, onStage: (String) -> Unit = {}): String {
         val device = findPrinter() ?: return "未找到已配对的喵喵机（请先在系统设置里配对）"
+        onStage("选中设备：${device.name ?: "?"} (${device.address})")
         var socket: BluetoothSocket? = null
         return try {
             // 先按标准 SPP 建链；部分廉价模块不实现服务记录查找，回落到 channel 1。
+            onStage("开始建链…")
+            socket = try {
+                device.createRfcommSocketToServiceRecord(SPP_UUID).also { it.connect() }
+            } catch (primary: Exception) {
+                try {
+                    socket?.close()
+                } catch (_: Exception) {
+                }
+                val fallback = device.javaClass
+                    .getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                    .invoke(device, 1) as BluetoothSocket
+                onStage("标准 SPP 失败，回落 channel 1")
+                fallback.connect()
+                fallback
+            }
+            onStage("已连接，开始写入 ${packets.size} 帧")
+            val out: OutputStream = socket.outputStream
+            for (packet in packets) {
+                out.write(packet)
+                out.flush()
+                if (gapMs > 0) Thread.sleep(gapMs)
+            }
+            ""
+        } catch (e: Exception) {
+            "发送失败：${e.javaClass.simpleName} ${e.message ?: ""}"
+        } finally {
+            try {
+                socket?.close()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /**
+     * 连通性自检：连上后发送给定帧，并尝试读一次回包（最多等 [readTimeoutMs]）。
+     * 回包能说明帧头/CRC 被设备接受；超时说明帧被静默丢弃。
+     */
+    @SuppressLint("MissingPermission")
+    fun probe(packets: List<ByteArray>, readTimeoutMs: Int = 3000): String {
+        val device = findPrinter() ?: return "未找到已配对的喵喵机"
+        var socket: BluetoothSocket? = null
+        return try {
             socket = try {
                 device.createRfcommSocketToServiceRecord(SPP_UUID).also { it.connect() }
             } catch (primary: Exception) {
@@ -74,14 +117,25 @@ class MmjPrinter {
                 fallback
             }
             val out: OutputStream = socket.outputStream
-            for (packet in packets) {
-                out.write(packet)
+            for (p in packets) {
+                out.write(p)
                 out.flush()
-                if (gapMs > 0) Thread.sleep(gapMs)
             }
-            ""
-        } catch (e: Exception) {
-            "发送失败：${e.javaClass.simpleName} ${e.message ?: ""}"
+            socket.soTimeout = readTimeoutMs
+            val buf = ByteArray(512)
+            val n = try {
+                socket.inputStream.read(buf)
+            } catch (e: java.io.IOException) {
+                -1
+            }
+            if (n <= 0) {
+                "${device.name ?: "?"}：无回包（${readTimeoutMs}ms 超时）——帧被丢弃或设备在睡眠"
+            } else {
+                "${device.name ?: "?"}：回包 $n 字节 " +
+                    buf.take(n).joinToString(" ") { "%02X".format(it) }
+            }
+        } catch (e: Throwable) {
+            "自检失败：${e.javaClass.simpleName} ${e.message ?: ""}"
         } finally {
             try {
                 socket?.close()
