@@ -116,15 +116,16 @@ class MmjPrinter {
                 fallback.connect()
                 fallback
             }
-            val out: OutputStream = socket.outputStream
+            val sock: BluetoothSocket = socket ?: return "未建立连接"
+            val out: OutputStream = sock.outputStream
             for (p in packets) {
                 out.write(p)
                 out.flush()
             }
-            socket.soTimeout = readTimeoutMs
+            sock.soTimeout = readTimeoutMs
             val buf = ByteArray(512)
             val n = try {
-                socket.inputStream.read(buf)
+                sock.inputStream.read(buf)
             } catch (e: java.io.IOException) {
                 -1
             }
