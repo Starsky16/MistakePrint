@@ -223,6 +223,47 @@ void main() {
     }
   });
 
+
+
+
+  testWidgets('画笔拿到的画布尺寸等于图块尺寸', (WidgetTester tester) async {
+    // ⭐ 真机 bug 的根因（2026-12-06，黑点率 2.5% → 23.66%）：
+    // `CustomPaint` 的 `size` 默认是 `Size.zero`，**不会**自动填满父级。不显式
+    // 给 size 时，painter 拿到的画布尺寸与 `SizedBox` 的约束不一致（实测拿到过
+    // 整屏 800×600），坐标换算全错，笔画画到图块外面，纸上出现整行全黑的大块。
+    //
+    // 这里直接断言 painter 收到的尺寸 = 图块尺寸，比数墨点更贴近根因。
+    const PaperProfile profile = kPaperangP1Default;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: renderDocument(
+            '[[fig1]]',
+            profile,
+            figures: <String, FigureEntry>{'fig1': entryOf()},
+          ),
+        ),
+      ),
+    );
+
+    final Size blockSize = tester.getSize(find.byType(FunctionPlotView));
+    expect(blockSize.width, profile.figureDisplayWidthPx.toDouble());
+
+    // 找到题图里的 CustomPaint，读它实际被赋予的尺寸。
+    final Finder paintFinder = find.descendant(
+      of: find.byType(FunctionPlotView),
+      matching: find.byType(CustomPaint),
+    );
+    final Size paintSize = tester.getSize(paintFinder.first);
+    expect(
+      paintSize,
+      blockSize,
+      reason: 'CustomPaint 的尺寸必须等于图块尺寸，否则画笔会画到图块外面',
+    );
+  });
+
   test('题图 token 不被公式通道吞掉', () {
     const Token figure = Token(TokenKind.figure, 'fig1');
     expect(figure.isMath, isFalse);

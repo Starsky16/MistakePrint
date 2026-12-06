@@ -298,6 +298,48 @@ void main() {
     });
   });
 
+  group('不画到图块外面', () {
+    test('曲线溢出值域时不越界落墨', () async {
+      // `x^2-2` 在 x=±3 处 y=7，超出 y∈[-6,6] 的值域：这些点会映射到图块上方。
+      // CustomPaint 默认不裁剪，若不显式 clipRect，曲线会画到图块外面盖住正文
+      // （真机实测：黑点率从 2.5% 涨到 18.52%，正文上压出大片黑带）。
+      final FunctionFigure fig = buildFunctionFigure(
+        expressions: <String>['x^2-2'],
+        xMin: -6,
+        xMax: 6,
+        yMin: -6,
+        yMax: 6,
+      );
+      final Uint8List png = await renderFigurePng(fig, widthPx: 260);
+      final ui.Codec codec = await ui.instantiateImageCodec(png);
+      final ui.FrameInfo frame = await codec.getNextFrame();
+      final ui.Image image = frame.image;
+      try {
+        final ByteData? data = await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        );
+        final Uint8List rgba = data!.buffer.asUint8List();
+        final int w = image.width;
+        final int h = image.height;
+        // 首行与末行只该有坐标轴/刻度的零星墨点，不该有横向黑带。
+        for (final int row in <int>[0, 1, h - 2, h - 1]) {
+          int rowInk = 0;
+          for (int x = 0; x < w; x++) {
+            if (rgba[(row * w + x) * 4] < 128) rowInk++;
+          }
+          expect(
+            rowInk,
+            lessThan(w * 0.25),
+            reason: '第 $row 行墨点过多（$rowInk/$w），曲线画到图块外面了',
+          );
+        }
+      } finally {
+        image.dispose();
+        codec.dispose();
+      }
+    });
+  });
+
   group('开发期出图', () {
     test('把样例图写到临时目录供肉眼核对', () async {
       final Map<String, FunctionFigure> samples = <String, FunctionFigure>{

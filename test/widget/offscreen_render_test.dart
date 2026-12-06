@@ -286,6 +286,42 @@ void main() {
     expect(image.blackDots, greaterThan(2000));
   });
 
+  testWidgets('两个带默认公式的题图不会画出黑块（真机回归）', (WidgetTester tester) async {
+    // ⭐ 真机 bug（2026-12-06）：两个都带默认公式 `x^2-2` 的 fig 一起出图，
+    // 黑点率从 2.5% 涨到 23.66%，纸上出现整行全黑的大块。根因是曲线在值域外
+    // 溢出到图块之外很远的位置，而 `CustomPaint` 默认不裁剪。
+    //
+    // 这条用例锁死墨量：正常两张图应在 3% 上下，出黑块必然远超阈值。
+    FigureEntry make(String id) => FigureEntry(
+      id: id,
+      name: 'y=x^2-2',
+      kind: 'function',
+      figure: buildFunctionFigure(expressions: <String>['x^2-2']),
+    );
+    late PrintImage image;
+    await tester.runAsync(() async {
+      image = await const PrintRenderer().render(
+        '[[fig1]]\n\n[[fig2]]',
+        kPaperangP1Default,
+        figures: <String, FigureEntry>{
+          'fig1': make('fig1'),
+          'fig2': make('fig2'),
+        },
+      );
+    });
+    final double ratio = image.blackRatio;
+    debugPrint('[回归] 两图 ${image.width}x${image.height} '
+        '黑点 ${image.blackDots} (${(ratio * 100).toStringAsFixed(2)}%)');
+    writePng(kOutDir, 'p3-two-default-figs.png', image.png);
+
+    expect(
+      ratio,
+      lessThan(0.08),
+      reason: '黑点率 ${(ratio * 100).toStringAsFixed(2)}% 过高，'
+          '曲线溢出到图块外面了（真机曾出现 23.66%）',
+    );
+  });
+
   testWidgets('缺图的题目仍然能出图，只是少一张图', (WidgetTester tester) async {
     // 引用了一张库里没有的图：版式层画占位框，出图不能失败。
     late PrintImage image;

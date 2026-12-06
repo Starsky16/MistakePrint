@@ -82,10 +82,16 @@ class FunctionPlotView extends StatelessWidget {
         ),
       );
     }
+    final double height = plotHeight(fig, width);
+    // ⚠️ `CustomPaint` 的 `size` 默认是 `Size.zero`，**不会**自动填满父级：
+    // 不显式给 size 时 painter 拿到的是一块错误尺寸的画布（实测拿到过整屏
+    // 800×600），于是坐标换算全错、笔画画到图块外面，真机上表现为整行全黑的
+    // 大块，黑点率从 2.5% 涨到 23.66%。
     return SizedBox(
       width: width,
-      height: plotHeight(fig, width),
+      height: height,
       child: CustomPaint(
+        size: Size(width, height),
         painter: FunctionPlotPainter(figure: fig, style: style),
         isComplex: false,
       ),
@@ -154,8 +160,16 @@ class FunctionPlotPainter extends CustomPainter {
       size: size,
       margin: style.margin,
     );
+    // 必须裁剪：曲线在值域外会映射到图块之外很远的位置（`x^2-2` 配默认值域
+    // y∈[-6,6] 时，|x|>2.83 的部分溢出到图块上方数百点），而 CustomPaint 默认
+    // **不裁剪**，这些笔画会直接画到相邻的正文或下一张图上。真机实测：两个带
+    // 默认公式的 fig 一起出图时，黑点率从 2.5% 涨到 23.66%，纸上出现整行全黑
+    // 的大块。
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
     _paintAxes(canvas, project);
     _paintCurves(canvas, project);
+    canvas.restore();
   }
 
   void _paintAxes(Canvas canvas, _Projector project) {
