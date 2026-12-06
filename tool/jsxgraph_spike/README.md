@@ -1,5 +1,12 @@
 # 题图管线 Task 0 技术验证结论（JSXGraph 探针）
 
+> ⚠️ **已废弃（2026-12-06）**：题图最终没有走 JSXGraph + WebView，改成了纯 Dart 绘制
+> （`lib/figures/expression.dart` 求值 + `lib/figures/function_plot.dart` 画布绘制）。
+> 直接原因是「每改一次都要装 APK 上真机看」的迭代成本太高——WebView 跑不进
+> `flutter test`，而纯 Dart 绘制可以在单测里直接出 PNG 核对。本文件保留作选型记录，
+> **其中的方案 A/B/C 均已不再实施**；文中提到的 `assets/jsxgraph/`、
+> `webview_flutter` 与开发者模式里的探针入口都已从仓库移除。
+
 > 执行：2026-11-29 · 环境：Android 16 设备（虚拟屏 3096×2064，densityDpi 400）· `.dev` 包（正式签名，commit `eec4e65`）
 > 探针入口：设置 → 连点版本行 7 次进开发者模式 → 「题图管线（实验）→ JSXGraph 探针」
 

@@ -160,4 +160,41 @@ void main() {
     expect(restored!.figureDisplayWidthPx, kDefaultFigureDisplayWidthPx);
     expect(restored.figureDisplayWidthPx, 260);
   });
+
+  test('题图宽解码时夹回绝对区间（脏值防线）', () {
+    // 档案是用户可手改的 JSON：0、负数与极大值都必须夹回可读区间，
+    // 否则会画出空白图或把出图撑爆。
+    for (final (int raw, int expected) in <(int, int)>[
+      (0, kMinFigureDisplayWidthPx),
+      (-100, kMinFigureDisplayWidthPx),
+      (1, kMinFigureDisplayWidthPx),
+      (100000, kMaxFigureDisplayWidthPx),
+    ]) {
+      final Map<String, dynamic> json =
+          jsonDecode(encodeProfileJson(kPaperangP1Default))
+              as Map<String, dynamic>;
+      json['figureDisplayWidthPx'] = raw;
+      final PaperProfile? restored = decodeProfileJson(jsonEncode(json));
+      expect(
+        restored!.figureDisplayWidthPx,
+        expected,
+        reason: '原值 $raw 应夹到 $expected',
+      );
+    }
+  });
+
+  test('题图宽在区间内时原样保留', () {
+    for (final int raw in <int>[
+      kMinFigureDisplayWidthPx,
+      260,
+      kMaxFigureDisplayWidthPx,
+    ]) {
+      final Map<String, dynamic> json =
+          jsonDecode(encodeProfileJson(kPaperangP1Default))
+              as Map<String, dynamic>;
+      json['figureDisplayWidthPx'] = raw;
+      final PaperProfile? restored = decodeProfileJson(jsonEncode(json));
+      expect(restored!.figureDisplayWidthPx, raw);
+    }
+  });
 }

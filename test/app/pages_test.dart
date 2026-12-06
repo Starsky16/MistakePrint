@@ -52,14 +52,14 @@ class FakeRenderer extends PrintRenderer {
   final PrintImage image;
   final List<String> received = <String>[];
 
-  /// 最近一次收到的题图（id → PNG 字节）。
-  Map<String, Uint8List> receivedFigures = <String, Uint8List>{};
+  /// 最近一次收到的题图（id → 图形规格）。
+  Map<String, FigureEntry> receivedFigures = <String, FigureEntry>{};
 
   @override
   Future<PrintImage> render(
     String text,
     PaperProfile profile, {
-    Map<String, Uint8List> figures = const <String, Uint8List>{},
+    Map<String, FigureEntry> figures = const <String, FigureEntry>{},
     RenderProgressCallback? onProgress,
   }) async {
     received.add(text);

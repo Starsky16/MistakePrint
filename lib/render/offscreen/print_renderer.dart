@@ -1,7 +1,6 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/foundation.dart';
 
+import '../../figures/figure_store.dart';
 import '../../profiles/paper_profile.dart';
 import '../document_view.dart';
 import '../raster/binarize.dart';
@@ -60,12 +59,13 @@ class PrintRenderer {
 
   final OffscreenCanvas canvas;
 
-  /// [figures] 是题图 id → PNG 字节；会在这里先解码成 `ui.Image` 再进离屏管线
-  /// （异步解码必须发生在开拍之前，理由见 `DocumentView.figures` 的注释）。
+  /// [figures] 是题图 id → 图形规格；绘制在版式里同步完成，因此这里不需要任何
+  /// 预解码——这也正是题图从「贴位图」改成「现画」的直接收益：少一步异步等待，
+  /// 首帧不会再出现空白图。
   Future<PrintImage> render(
     String text,
     PaperProfile profile, {
-    Map<String, Uint8List> figures = const <String, Uint8List>{},
+    Map<String, FigureEntry> figures = const <String, FigureEntry>{},
     RenderProgressCallback? onProgress,
   }) async {
     // 超长输入先拒绝：排版与光栅化都要按内容规模付代价，越早停越省。
@@ -78,30 +78,13 @@ class PrintRenderer {
     final Stopwatch watch = Stopwatch()..start();
     onProgress?.call(0.05, '准备');
 
-    final Map<String, ui.Image> decoded = <String, ui.Image>{};
-    final OffscreenCapture shot;
-    try {
-      for (final MapEntry<String, Uint8List> entry in figures.entries) {
-        try {
-          decoded[entry.key] = await _decodePng(entry.value);
-        } catch (error) {
-          // 单张图坏了不该毁掉整道题：跳过它，版式层会画占位框。
-          debugPrint('[出图] 题图 ${entry.key} 解码失败，已跳过：$error');
-        }
-      }
-
-      // 排版权重较大（0.10~0.75），光栅化在引擎侧异步完成。
-      shot = await canvas.capture(
-        child: renderDocument(text, profile, figures: decoded),
-        widthDots: profile.printableDotsWidth,
-        onStage: (double progress, String stage) =>
-            onProgress?.call(0.10 + progress * 0.65, stage),
-      );
-    } finally {
-      for (final ui.Image image in decoded.values) {
-        image.dispose();
-      }
-    }
+    // 排版权重较大（0.10~0.75），光栅化在引擎侧异步完成。
+    final OffscreenCapture shot = await canvas.capture(
+      child: renderDocument(text, profile, figures: figures),
+      widthDots: profile.printableDotsWidth,
+      onStage: (double progress, String stage) =>
+          onProgress?.call(0.10 + progress * 0.65, stage),
+    );
 
     onProgress?.call(0.80, '二值化与编码');
     final (Uint8List png, int blackDots) = await compute(
@@ -131,17 +114,6 @@ class PrintRenderer {
       elapsed: watch.elapsed,
       layoutPasses: shot.layoutPasses,
     );
-  }
-}
-
-/// PNG 字节 → `ui.Image`。
-Future<ui.Image> _decodePng(Uint8List bytes) async {
-  final ui.Codec codec = await ui.instantiateImageCodec(bytes);
-  try {
-    final ui.FrameInfo frame = await codec.getNextFrame();
-    return frame.image;
-  } finally {
-    codec.dispose();
   }
 }
 

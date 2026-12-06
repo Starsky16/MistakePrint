@@ -98,10 +98,8 @@ release 签名从 `android/key.properties` 引用（不入库、不含口令，�
 | [image](https://pub.dev/packages/image) 4.9.1 | 二值化与 1-bit PNG 编码 | MIT |
 | [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc) | 正文中文 | OFL-1.1 |
 | [STIX Two Math](https://github.com/google/fonts/tree/main/ofl/stixtwomath) | 数学符号兜底 | OFL-1.1 |
-| [JSXGraph](https://jsxgraph.org) 1.14.3 | 题图（函数图像）绘制，随包内置在 `assets/jsxgraph/` | LGPL-2.1 / MIT（本项目按 MIT 使用） |
-| [webview_flutter](https://pub.dev/packages/webview_flutter) 4.14.1 | 在离屏 WebView 里跑 JSXGraph 并把图栅格化 | BSD-3-Clause |
 
-`assets/fonts/` 下的字体各自附有原始 `OFL.txt`；`assets/jsxgraph/NOTICE.txt` 为 JSXGraph 的版权声明。
+`assets/fonts/` 下的字体各自附有原始 `OFL.txt`。
 
 ## AI 辅助声明
 

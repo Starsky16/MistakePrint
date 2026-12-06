@@ -6,6 +6,19 @@ import '../render/raster/binarize.dart';
 /// 260 点是 384 点版心宽的约 2/3：图两侧留白，且与正文有明显层级差。
 const int kDefaultFigureDisplayWidthPx = 260;
 
+/// 题图显示宽度的绝对下限（打印点）。
+///
+/// 低于 64 点时刻度数字与曲线线宽已经挤在一起，图失去意义。档案可以被用户改坏
+/// （手改 JSON、导入旧档案），所以下限不能只靠 UI 拦。
+const int kMinFigureDisplayWidthPx = 64;
+
+/// 题图显示宽度的绝对上限（打印点）。
+///
+/// 384 是 P1 的版心宽度；即使 576 点宽的 P2 也不该让题图铺满整行——图与正文
+/// 同宽会失去层级。取 512 覆盖 P2 版心的大部分，同时挡住「填个 100000」这类
+/// 脏值把出图撑爆。
+const int kMaxFigureDisplayWidthPx = 512;
+
 /// 超宽公式的处理策略（计划 §5.5 / Q9）。
 enum OversizeStrategy {
   /// 先用 TeX 规则断行，仍超宽才整体缩放。

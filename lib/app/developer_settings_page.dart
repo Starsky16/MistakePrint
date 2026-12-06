@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'figure_spike.dart';
 import 'mmj_spike.dart';
 
 import '../profiles/paper_profile.dart';
@@ -160,16 +159,6 @@ class DeveloperSettingsPage extends StatelessWidget {
                   ),
               ],
             ),
-          ),
-          const Divider(),
-          _SectionHeader('题图管线（实验）'),
-          ListTile(
-            title: const Text('题图管线探针'),
-            subtitle: const Text(
-              '一次跑完「表达式 → JessieCode → WebView 栅格化 PNG → 离屏 1-bit 出图」',
-            ),
-            trailing: const Icon(Icons.science_outlined),
-            onTap: () => showFigureSpike(context),
           ),
           const Divider(),
           _SectionHeader('E3 直连打印（实验）'),

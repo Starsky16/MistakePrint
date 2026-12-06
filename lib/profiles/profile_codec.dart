@@ -81,10 +81,12 @@ PaperProfile? decodeProfileJson(String source) {
     columns: _int(raw['columns'], fallback.columns),
     isCalibrated: _bool(raw['isCalibrated'], fallback.isCalibrated),
     // 老版本存档没有这个键，按默认值回落，不改格式版本号。
+    // 宽度是用户可以手改的字段，解码时就把脏值夹回可读区间：
+    // 0 或负数会画出空白图，极大值会把出图撑爆（计划 §5.7 的同类防线）。
     figureDisplayWidthPx: _int(
       raw['figureDisplayWidthPx'],
       kDefaultFigureDisplayWidthPx,
-    ),
+    ).clamp(kMinFigureDisplayWidthPx, kMaxFigureDisplayWidthPx),
   );
 }
 

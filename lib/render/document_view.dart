@@ -1,9 +1,9 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
 
 import '../domain/token.dart';
 import '../domain/tokenizer.dart';
+import '../figures/figure_store.dart';
+import '../figures/function_plot.dart';
 import '../profiles/paper_profile.dart';
 import 'layout/math_metrics.dart';
 import 'math/flutter_math_renderer.dart';
@@ -32,7 +32,7 @@ Widget renderDocument(
   String text,
   PaperProfile profile, {
   MathRenderer renderer = const FlutterMathRenderer(),
-  Map<String, ui.Image> figures = const <String, ui.Image>{},
+  Map<String, FigureEntry> figures = const <String, FigureEntry>{},
 }) =>
     DocumentView(
       tokens: tokenize(text),
@@ -57,7 +57,7 @@ class DocumentView extends StatefulWidget {
     required this.tokens,
     required this.profile,
     this.renderer = const FlutterMathRenderer(),
-    this.figures = const <String, ui.Image>{},
+    this.figures = const <String, FigureEntry>{},
     this.debugFormulaSink,
   });
 
@@ -70,7 +70,7 @@ class DocumentView extends StatefulWidget {
   /// **必须是已解码的 `ui.Image`**：`Image.memory` 的解码是异步的，而离屏管线的
   /// 「排版 → 绘制 → toImage」全程同步不排帧，异步解码的图首帧只会画出空白占位
   /// （与 E6 的根号缺失同一类问题）。解码交给调用方在开拍之前完成。
-  final Map<String, ui.Image> figures;
+  final Map<String, FigureEntry> figures;
 
   /// 非空时每个渲染出的公式片段都会上报一次宽度；生产路径恒为 null。
   @visibleForTesting
@@ -168,52 +168,35 @@ class _DocumentViewState extends State<DocumentView> {
     return _withGaps(blocks);
   }
 
-  /// 题图块：按档案的显示宽居中，高由位图纵横比决定。
+  /// 题图块：按档案的显示宽居中，高由值域纵横比决定。
   ///
-  /// 图缺失时画一个细边框占位（并留一条告警），不让整题渲染失败；告警文案由
-  /// 调用方（输入页）另行汇总进预览页的提示条。
+  /// 图是**现画**的，不是贴图：换档案宽度会按新宽度重新绘制，曲线与刻度数字都是
+  /// 矢量语义，203 dpi 下不会被拉伸糊掉。图缺失时画一个细边框占位（并留一条
+  /// 告警），不让整题渲染失败；告警文案由调用方（输入页）另行汇总进提示条。
   Widget _figureBlock(String id) {
     final double width = _figureWidth();
-    final ui.Image? image = widget.figures[id];
-    if (image == null) {
+    final FigureEntry? entry = widget.figures[id];
+    if (entry == null) {
       debugPrint('[版式] 缺少题图 $id，已用占位框代替');
-      return Center(
-        child: SizedBox(
-          width: width,
-          height: width * 0.25,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border.all(
-                color: kInk,
-                width: widget.profile.minLineWidthPx.toDouble(),
-              ),
-            ),
-          ),
-        ),
-      );
     }
-    final double height = width * image.height / image.width;
     return Center(
-      child: SizedBox(
-        width: width,
-        height: height,
-        child: RawImage(
-          image: image,
-          // 位图本身已按目标点宽栅格化，这里只在档案宽度变了时才需要缩放。
-          fit: BoxFit.fill,
-          filterQuality: FilterQuality.medium,
-        ),
-      ),
+      child: FunctionPlotView(figure: entry?.figure, width: width),
     );
   }
 
-  /// 题图显示宽：夹在版心宽度以内，防止档案被改坏后图冲出纸面。
+  /// 题图显示宽：先夹在档案的绝对区间内，再夹到版心宽度以内。
+  ///
+  /// 两道闸各管一件事：绝对区间挡住 0/负数与「填个十万」这类脏值（画不出图或把
+  /// 出图撑爆），版心宽度保证图不会冲出纸面。上限取三者最小值，所以任何一份被
+  /// 改坏的档案都不可能让图超出版心。
   double _figureWidth() {
     final int configured = widget.profile.figureDisplayWidthPx;
     final int maxWidth = widget.profile.printableDotsWidth;
-    final int effective = configured <= 0
+    final int upper = maxWidth < kMaxFigureDisplayWidthPx
         ? maxWidth
-        : (configured > maxWidth ? maxWidth : configured);
+        : kMaxFigureDisplayWidthPx;
+    final int effective = configured
+        .clamp(kMinFigureDisplayWidthPx, upper > 0 ? upper : maxWidth);
     return effective.toDouble();
   }
 

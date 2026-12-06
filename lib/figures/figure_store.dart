@@ -1,20 +1,18 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
+
+import 'function_spec.dart';
 
 /// 题图库中的一项。
 ///
-/// 第一期只存**栅格化后的 PNG**：JSXGraph 导出的 SVG 里标注是 `<text>`，`flutter_svg`
-/// 不渲染 `<text>`，所以图形统一在 WebView 里栅格化后以位图形态进入离屏管线
-/// （结论与备选方案见 `tool/jsxgraph_spike/README.md`）。
+/// 只存**表达式与值域**，不存像素：绘制在排版时由 `function_plot.dart` 现画，
+/// 所以换机型、改显示宽都不会糊，库里一条只占几百字节。
 class FigureEntry {
   const FigureEntry({
     required this.id,
     required this.name,
     required this.kind,
-    required this.boundingbox,
-    required this.jessieCode,
-    required this.png,
+    required this.figure,
   });
 
   /// 引用 id（`[[figN]]` 里的 `figN`）。
@@ -26,52 +24,52 @@ class FigureEntry {
   /// 图类型；第一期只有 `function`。
   final String kind;
 
-  /// JSXGraph 的 `boundingbox`（`左,上,右,下`），重绘时要用。
-  final String boundingbox;
+  /// 图形规格（表达式 + 范围）。
+  final FunctionFigure figure;
 
-  /// 生成用的 JessieCode，保留以便将来换分辨率重绘。
-  final String jessieCode;
-
-  /// 1 像素 = 1 打印点的 PNG。
-  final Uint8List png;
+  /// 引用文本：题干里写这个就能插到此处。
+  String get reference => '[[$id]]';
 
   Map<String, Object?> toMeta() => <String, Object?>{
-        'id': id,
-        'name': name,
-        'kind': kind,
-        'boundingbox': boundingbox,
-        'jessieCode': jessieCode,
-        'updatedAt': DateTime.now().toIso8601String(),
-      };
+    'id': id,
+    'name': name,
+    'kind': kind,
+    'figure': figure.toJson(),
+    'updatedAt': DateTime.now().toIso8601String(),
+  };
 
-  static FigureEntry fromMeta(Map<String, Object?> meta, Uint8List png) =>
-      FigureEntry(
-        id: '${meta['id']}',
-        name: meta['name'] is String ? meta['name']! as String : '${meta['id']}',
-        kind: meta['kind'] is String ? meta['kind']! as String : 'function',
-        boundingbox: meta['boundingbox'] is String
-            ? meta['boundingbox']! as String
-            : '-5,5,5,-5',
-        jessieCode:
-            meta['jessieCode'] is String ? meta['jessieCode']! as String : '',
-        png: png,
-      );
+  /// 从索引项还原。
+  ///
+  /// 兼容第一期落下的旧记录：那时候只有 `boundingbox` 与 `jessieCode`，没有
+  /// `figure`。这类记录还原不出表达式，返回 null，由调用方当作「找不到」处理
+  /// （版式层会画占位框并告警），而不是让整次出图崩掉。
+  static FigureEntry? fromMeta(Map<String, Object?> meta) {
+    final Object? raw = meta['figure'];
+    if (raw is! Map) return null;
+    final Map<String, Object?> figure = raw.map(
+      (Object? k, Object? v) => MapEntry<String, Object?>('$k', v),
+    );
+    final String id = '${meta['id']}';
+    return FigureEntry(
+      id: id,
+      name: meta['name'] is String ? meta['name']! as String : id,
+      kind: meta['kind'] is String ? meta['kind']! as String : 'function',
+      figure: FunctionFigure.fromJson(figure),
+    );
+  }
 }
 
-/// 题图库：`<root>/figures/<id>.png` + `<root>/figures/index.json`。
+/// 题图库：`<root>/figures/index.json`。
 ///
-/// 与 `ProfileStore` 同一条思路：结构化数据落 JSON 文件，不引数据库；索引与图片
-/// 分开存，列表页不必把每张图都读出来。
+/// 与 `ProfileStore` 同一条思路：结构化数据落 JSON 文件，不引数据库。因为存的是
+/// 表达式而不是图片，整个库就是一个文件，读列表与读内容不必分开。
 class FigureStore {
   FigureStore({required Directory root})
-      : _dir = Directory('${root.path}${Platform.pathSeparator}figures');
+    : _dir = Directory('${root.path}${Platform.pathSeparator}figures');
 
   final Directory _dir;
 
   File get _index => File('${_dir.path}${Platform.pathSeparator}index.json');
-
-  File _pngFile(String id) =>
-      File('${_dir.path}${Platform.pathSeparator}$id.png');
 
   /// 读索引；文件缺失或内容坏掉时返回空表（图形库坏了就当空库重来，不中断启动）。
   Future<List<Map<String, Object?>>> _readIndex() async {
@@ -83,9 +81,11 @@ class FigureStore {
       if (decoded is! List) return <Map<String, Object?>>[];
       return decoded
           .whereType<Map<Object?, Object?>>()
-          .map((Map<Object?, Object?> m) => m.map(
-                (Object? k, Object? v) => MapEntry<String, Object?>('$k', v),
-              ))
+          .map(
+            (Map<Object?, Object?> m) => m.map(
+              (Object? k, Object? v) => MapEntry<String, Object?>('$k', v),
+            ),
+          )
           .toList();
     } on FormatException {
       return <Map<String, Object?>>[];
@@ -102,30 +102,18 @@ class FigureStore {
 
   /// 保存（同 id 覆盖）。
   Future<void> save(FigureEntry entry) async {
-    await _dir.create(recursive: true);
-    final File tmp = File('${_pngFile(entry.id).path}.tmp');
-    await tmp.writeAsBytes(entry.png, flush: true);
-    await tmp.rename(_pngFile(entry.id).path);
-
     final List<Map<String, Object?>> items = await _readIndex()
       ..removeWhere((Map<String, Object?> m) => m['id'] == entry.id);
     items.add(entry.toMeta());
     await _writeIndex(items);
   }
 
-  /// 按 id 取回；索引里没有、或 PNG 文件缺失都返回 null。
+  /// 按 id 取回；索引里没有、或记录是旧格式还原不出来都返回 null。
   Future<FigureEntry?> find(String id) async {
-    Map<String, Object?>? meta;
-    for (final Map<String, Object?> m in await _readIndex()) {
-      if (m['id'] == id) {
-        meta = m;
-        break;
-      }
+    for (final Map<String, Object?> meta in await _readIndex()) {
+      if (meta['id'] == id) return FigureEntry.fromMeta(meta);
     }
-    if (meta == null) return null;
-    final File png = _pngFile(id);
-    if (!await png.exists()) return null;
-    return FigureEntry.fromMeta(meta, await png.readAsBytes());
+    return null;
   }
 
   /// 全部 id（按索引顺序，即保存顺序）。
@@ -133,33 +121,28 @@ class FigureStore {
       .map((Map<String, Object?> m) => '${m['id']}')
       .toList(growable: false);
 
-  /// 全部条目的元信息（不含 PNG，列表页用）。
-  Future<List<FigureEntry>> listMeta() async {
-    final List<FigureEntry> result = <FigureEntry>[];
+  /// 全部条目（不含像素，本来就没有）。
+  Future<List<FigureEntry>> listAll() async => <FigureEntry>[
+    for (final Map<String, Object?> meta in await _readIndex())
+      if (FigureEntry.fromMeta(meta) case final FigureEntry entry) entry,
+  ];
+
+  /// 批量取图形，给出图用；缺失或旧格式的 id 直接跳过。
+  Future<Map<String, FigureEntry>> load(Iterable<String> ids) async {
+    final Set<String> wanted = ids.toSet();
+    if (wanted.isEmpty) return <String, FigureEntry>{};
+    final Map<String, FigureEntry> result = <String, FigureEntry>{};
     for (final Map<String, Object?> meta in await _readIndex()) {
       final String id = '${meta['id']}';
-      final File png = _pngFile(id);
-      if (!await png.exists()) continue;
-      result.add(FigureEntry.fromMeta(meta, Uint8List(0)));
+      if (!wanted.contains(id)) continue;
+      final FigureEntry? entry = FigureEntry.fromMeta(meta);
+      if (entry != null) result[id] = entry;
     }
     return result;
   }
 
-  /// 批量读 PNG 字节，给离屏渲染用；缺失的 id 直接跳过。
-  Future<Map<String, Uint8List>> loadPngs(Iterable<String> ids) async {
-    final Map<String, Uint8List> result = <String, Uint8List>{};
-    for (final String id in ids) {
-      final File file = _pngFile(id);
-      if (!await file.exists()) continue;
-      result[id] = await file.readAsBytes();
-    }
-    return result;
-  }
-
-  /// 删除：只删文件与索引。**被引用时要不要拦，由调用方决定。**
+  /// 删除：只删索引项。**被引用时要不要拦，由调用方决定。**
   Future<void> delete(String id) async {
-    final File png = _pngFile(id);
-    if (await png.exists()) await png.delete();
     final List<Map<String, Object?>> items = await _readIndex()
       ..removeWhere((Map<String, Object?> m) => m['id'] == id);
     await _writeIndex(items);

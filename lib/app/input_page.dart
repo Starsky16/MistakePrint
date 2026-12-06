@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
@@ -169,7 +168,7 @@ class _InputPageState extends State<InputPage> {
         if (token.kind == TokenKind.figure) token.value,
     ];
     final FigureStore store = await _figureStore();
-    final Map<String, Uint8List> figures = await store.loadPngs(figureIds);
+    final Map<String, FigureEntry> figures = await store.load(figureIds);
     for (final String id in figureIds) {
       if (!figures.containsKey(id)) {
         notices.add('找不到题图 $id，已用占位框代替');

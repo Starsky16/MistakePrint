@@ -1,41 +1,32 @@
-// 版式层题图块测试（第一期 Task 5）。
+// 版式层题图块测试。
 //
-// 目的有两个，都不依赖 JSXGraph：
+// 目的有两个：
 // ① 图块确实按档案的显示宽排版、位置居中；
 // ② 图能真的落墨（出图不是白块）。
 //
-// ⚠️ 这里刻意走「已解码的 ui.Image」而不是 Image.memory：离屏管线「排版 → 绘制 →
-// toImage」全程同步不排帧，异步解码的图首帧只会画出空白（与 E6 根号缺失同类）。
-// 所以测试也按生产路径传入解码后的图。
-
-import 'dart:ui' as ui;
+// 题图现在由 Dart 现画（`FunctionPlotView`），不再是贴一张位图，所以这里既可以
+// 断言尺寸，也能直接数墨点——整条链路不依赖 WebView，`flutter test` 里就能验。
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mistake_print/domain/token.dart';
+import 'package:mistake_print/figures/figure_store.dart';
+import 'package:mistake_print/figures/function_plot.dart';
+import 'package:mistake_print/figures/function_spec.dart';
 import 'package:mistake_print/profiles/paper_profile.dart';
 import 'package:mistake_print/render/document_view.dart';
 import 'package:mistake_print/render/raster/raw_capture.dart';
 
 import '../support/render_capture.dart';
+import '../support/test_fonts.dart';
 
-/// 造一张纯色位图（测试里替代宿主页栅格化的产物）。
-Future<ui.Image> solidImage(WidgetTester tester, int width, int height,
-    Color color) async {
-  late ui.Image image;
-  await tester.runAsync(() async {
-    final ui.PictureRecorder recorder = ui.PictureRecorder();
-    final Canvas canvas = Canvas(recorder);
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-      Paint()..color = color,
-    );
-    final ui.Picture picture = recorder.endRecording();
-    image = await picture.toImage(width, height);
-    picture.dispose();
-  });
-  return image;
-}
+/// 造一条测试用的图形。
+FigureEntry entryOf({String expr = 'x^2-2', String id = 'fig1'}) => FigureEntry(
+  id: id,
+  name: '图 $id',
+  kind: 'function',
+  figure: buildFunctionFigure(expressions: <String>[expr]),
+);
 
 /// 数「明显是墨」的像素：离屏树自带白底，未落墨处是纯白。
 int darkPixels(RawCapture capture) {
@@ -49,35 +40,29 @@ int darkPixels(RawCapture capture) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('题图块按显示宽排版且真的出墨', (WidgetTester tester) async {
-    final ui.Image figure = await solidImage(tester, 20, 10, Colors.black);
-    addTearDown(figure.dispose);
+  setUpAll(loadTestFonts);
 
+  testWidgets('题图块按显示宽排版且真的出墨', (WidgetTester tester) async {
     const PaperProfile profile = kPaperangP1Default;
     final RawCapture shot = await renderCapture(
       tester,
       renderDocument(
         '[[fig1]]',
         profile,
-        figures: <String, ui.Image>{'fig1': figure},
+        figures: <String, FigureEntry>{'fig1': entryOf()},
       ),
     );
 
-    // 显示宽 260、纵横比 2:1 → 高 130。
-    final Size size = tester.getSize(find.byType(RawImage));
+    // 显示宽等于档案的题图宽度，高按值域比例算。
+    final Size size = tester.getSize(find.byType(FunctionPlotView));
     expect(size.width, profile.figureDisplayWidthPx.toDouble());
-    expect(size.height, profile.figureDisplayWidthPx / 2);
-    expect(tester.getSize(find.byType(RawImage)).width,
-        lessThanOrEqualTo(profile.printableDotsWidth.toDouble()));
+    expect(size.width, lessThanOrEqualTo(profile.printableDotsWidth.toDouble()));
 
-    // 260×130 = 33800 像素应全落墨（黑底整块）。
-    expect(darkPixels(shot), greaterThan(20000));
+    // 抛物线 + 坐标轴 + 刻度，墨点数量级在千位；白块会是 0。
+    expect(darkPixels(shot), greaterThan(500), reason: '图没有落墨');
   });
 
   testWidgets('图块独占一行、居中放', (WidgetTester tester) async {
-    final ui.Image figure = await solidImage(tester, 10, 10, Colors.black);
-    addTearDown(figure.dispose);
-
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
@@ -86,34 +71,34 @@ void main() {
           child: renderDocument(
             '[[fig1]]',
             kPaperangP1Default,
-            figures: <String, ui.Image>{'fig1': figure},
+            figures: <String, FigureEntry>{'fig1': entryOf()},
           ),
         ),
       ),
     );
 
     expect(find.byType(Center), findsWidgets);
-    final Size size = tester.getSize(find.byType(RawImage));
-    expect(size.width, size.height, reason: '正方形图应渲染成正方形');
+    final Size size = tester.getSize(find.byType(FunctionPlotView));
+    // 值域 1:1 的图应渲染成正方形。
+    expect(size.width, size.height);
   });
 
-  testWidgets('缺图时画占位框且不出墨，不抛异常', (WidgetTester tester) async {
+  testWidgets('缺图时画占位框且几乎不出墨，不抛异常', (WidgetTester tester) async {
     final RawCapture shot = await renderCapture(
       tester,
       renderDocument('[[fig1]]', kPaperangP1Default),
     );
 
-    // 占位框只有 1 点边框，墨量远小于实心图。
+    // 占位框只有 1 点边框，墨量远小于真图。
     expect(darkPixels(shot), lessThan(2000));
-    expect(find.byType(RawImage), findsNothing);
+    // 占位框仍然占据同一块版位，不会把整题挤掉。
+    expect(find.byType(FunctionPlotView), findsOneWidget);
   });
 
   testWidgets('显示宽被夹在版心宽度以内', (WidgetTester tester) async {
-    final ui.Image figure = await solidImage(tester, 10, 10, Colors.black);
-    addTearDown(figure.dispose);
-
-    final PaperProfile tooWide =
-        kPaperangP1Default.copyWith(figureDisplayWidthPx: 1000);
+    final PaperProfile tooWide = kPaperangP1Default.copyWith(
+      figureDisplayWidthPx: 1000,
+    );
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
@@ -122,14 +107,120 @@ void main() {
           child: renderDocument(
             '[[fig1]]',
             tooWide,
-            figures: <String, ui.Image>{'fig1': figure},
+            figures: <String, FigureEntry>{'fig1': entryOf()},
           ),
         ),
       ),
     );
 
-    expect(tester.getSize(find.byType(RawImage)).width,
-        tooWide.printableDotsWidth.toDouble());
+    expect(
+      tester.getSize(find.byType(FunctionPlotView)).width,
+      tooWide.printableDotsWidth.toDouble(),
+    );
+  });
+
+  testWidgets('换档案宽度时图按新宽度重画，不是拉伸', (WidgetTester tester) async {
+    // 现画的意义就在这里：同一个 FigureEntry 在两个宽度下都清晰。
+    final FigureEntry entry = entryOf(expr: 'sin(x)');
+    for (final int width in <int>[180, 300]) {
+      final PaperProfile profile = kPaperangP1Default.copyWith(
+        figureDisplayWidthPx: width,
+      );
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: renderDocument(
+              '[[fig1]]',
+              profile,
+              figures: <String, FigureEntry>{'fig1': entry},
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester.getSize(find.byType(FunctionPlotView)).width,
+        width.toDouble(),
+      );
+    }
+  });
+
+  testWidgets('脏档案（0 / 负数 / 超大）都被夹回可读宽度', (WidgetTester tester) async {
+    // 档案 JSON 可以手改：这几种值以前会让图变成空白或冲出纸面。
+    final List<(int, double)> cases = <(int, double)>[
+      (0, kMinFigureDisplayWidthPx.toDouble()),
+      (-50, kMinFigureDisplayWidthPx.toDouble()),
+      (100000, kPaperangP1Default.printableDotsWidth.toDouble()),
+    ];
+    for (final (int configured, double expected) in cases) {
+      final PaperProfile profile = kPaperangP1Default.copyWith(
+        figureDisplayWidthPx: configured,
+      );
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: renderDocument(
+              '[[fig1]]',
+              profile,
+              figures: <String, FigureEntry>{'fig1': entryOf()},
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester.getSize(find.byType(FunctionPlotView)).width,
+        expected,
+        reason: '档案里的题图宽 $configured 应夹到 $expected',
+      );
+    }
+  });
+
+  testWidgets('图高被夹在绝对上下限之间', (WidgetTester tester) async {
+    // 极扁与极瘦的值域各画一次，高度都必须落在可读区间里。
+    final List<FunctionFigure> extremes = <FunctionFigure>[
+      buildFunctionFigure(
+        expressions: <String>['x/10000'],
+        xMin: -6,
+        xMax: 6,
+        yMin: -0.005,
+        yMax: 0.005,
+      ),
+      buildFunctionFigure(
+        expressions: <String>['x*1000'],
+        xMin: -0.1,
+        xMax: 0.1,
+        yMin: -600,
+        yMax: 600,
+      ),
+    ];
+    for (final FunctionFigure fig in extremes) {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: renderDocument(
+              '[[fig1]]',
+              kPaperangP1Default,
+              figures: <String, FigureEntry>{
+                'fig1': FigureEntry(
+                  id: 'fig1',
+                  name: '极端',
+                  kind: 'function',
+                  figure: fig,
+                ),
+              },
+            ),
+          ),
+        ),
+      );
+      final Size size = tester.getSize(find.byType(FunctionPlotView));
+      expect(size.height, greaterThanOrEqualTo(kFigureMinHeightDots));
+      expect(size.height, lessThanOrEqualTo(kFigureMaxHeightDots));
+    }
   });
 
   test('题图 token 不被公式通道吞掉', () {

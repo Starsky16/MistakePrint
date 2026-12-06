@@ -12,6 +12,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mistake_print/figures/figure_store.dart';
+import 'package:mistake_print/figures/function_spec.dart';
 import 'package:mistake_print/profiles/paper_profile.dart';
 import 'package:mistake_print/render/document_view.dart';
 import 'package:mistake_print/render/offscreen/offscreen_canvas.dart';
@@ -24,7 +26,7 @@ import '../support/render_capture.dart';
 import '../support/test_fonts.dart';
 
 /// 输出目录（仓库外，不入库）。
-const String kOutDir = r'D:\code\temp\p3-offscreen';
+final String kOutDir = devTempRoot('p3-offscreen');
 
 /// 含行内公式与块级公式的样例。
 const String kSample = r'''
@@ -74,12 +76,6 @@ String longText({int lines = 120}) {
 }
 
 void main() {
-  // kOutDir 写死 Windows 路径；非 Windows 平台上反斜杠路径会被 Dart 当成相对
-  // 文件名，在仓库根生成垃圾目录（实测），因此直接早退跳过全部用例。
-  if (!Platform.isWindows) {
-    return;
-  }
-
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {
@@ -178,6 +174,15 @@ void main() {
   });
 
   testWidgets('约 3000 点高的长图能出图，且内存增量受控', (WidgetTester tester) async {
+    // 测试环境没有原生通道，纹理上限会回落到保守的 4096（见
+    // `kFallbackMaxTextureSize`），而这份样例内容高约 7500 点，1× 都放不下，
+    // 会先在光栅化前被「请拆分题目」拦掉。这里显式模拟一台现代 GPU 的真机
+    // （GL_MAX_TEXTURE_SIZE = 16384），让用例验的是「长图能不能出」而不是
+    // 「兜底常数够不够大」。用完复原，避免污染同文件后续用例。
+    final int? savedTexLimit = OffscreenCanvas.maxTextureSizeCache;
+    OffscreenCanvas.maxTextureSizeCache = 16384;
+    addTearDown(() => OffscreenCanvas.maxTextureSizeCache = savedTexLimit);
+
     final int rssBefore = ProcessInfo.currentRss;
 
     late PrintImage image;
@@ -228,6 +233,70 @@ void main() {
         ),
       );
     });
+  });
+
+  testWidgets('带题图的题目走完整离屏管线，出 1-bit 图', (WidgetTester tester) async {
+    // 题图现在是 Dart 现画，整条链路（版式 → 光栅化 → 二值化 → 1-bit 编码）都能在
+    // 这里跑完，不必装 APK 上真机看。这条用例是「题图真能打印出来」的本地证据。
+    const String text = r'''
+已知函数 $f(x)=x^2-2$。
+
+[[fig1]]
+
+求 $f(x)$ 的最小值。
+
+[[fig2]]
+''';
+    final Map<String, FigureEntry> figures = <String, FigureEntry>{
+      'fig1': FigureEntry(
+        id: 'fig1',
+        name: '抛物线',
+        kind: 'function',
+        figure: buildFunctionFigure(expressions: <String>['x^2-2']),
+      ),
+      'fig2': FigureEntry(
+        id: 'fig2',
+        name: '两条线',
+        kind: 'function',
+        figure: buildFunctionFigure(expressions: <String>['2x+1', 'sin(x)']),
+      ),
+    };
+
+    late PrintImage image;
+    await tester.runAsync(() async {
+      image = await const PrintRenderer().render(
+        text,
+        kPaperangP1Default,
+        figures: figures,
+      );
+    });
+    debugPrint(
+      '[离屏] 含题图出图 ${image.width}x${image.height} '
+      '黑点 ${image.blackDots} (${(image.blackRatio * 100).toStringAsFixed(2)}%) '
+      '耗时 ${image.elapsed.inMilliseconds}ms',
+    );
+
+    writePng(kOutDir, 'p3-figures-1bit.png', image.png);
+
+    final ByteData ihdr = ByteData.sublistView(image.png);
+    expect(ihdr.getUint32(16), kPaperangP1Default.printableDotsWidth);
+    expect(ihdr.getUint8(24), 1, reason: 'bitDepth 必须为 1');
+    expect(ihdr.getUint8(25), 0, reason: 'colorType 必须为 0（灰度）');
+    // 正文 + 两张图：墨量必须明显高于纯文字题，否则说明图没画进去。
+    expect(image.blackDots, greaterThan(2000));
+  });
+
+  testWidgets('缺图的题目仍然能出图，只是少一张图', (WidgetTester tester) async {
+    // 引用了一张库里没有的图：版式层画占位框，出图不能失败。
+    late PrintImage image;
+    await tester.runAsync(() async {
+      image = await const PrintRenderer().render(
+        '题干\n\n[[fig9]]\n\n结尾',
+        kPaperangP1Default,
+      );
+    });
+    expect(image.png, isNotEmpty);
+    expect(image.width, kPaperangP1Default.printableDotsWidth);
   });
 
   testWidgets('每个 job 恰好释放一次 ui.Image', (WidgetTester tester) async {
