@@ -310,7 +310,12 @@ class FunctionPlotPainter extends CustomPainter {
     if (alignRight) dx -= painter.width;
     final double dy = below ? at.dy : at.dy - painter.height / 2;
     painter.paint(canvas, Offset(dx, dy));
-    painter.dispose();
+    // ⚠️ **不要在这里 dispose**：`paint` 只是把文字记进 canvas 的 Picture，
+    // 真正光栅化发生在之后的 `toImage()`。提前释放 Paragraph 的原生资源会让
+    // 光栅化读到已释放内存，画出垃圾像素——表现为「同一输入时好时坏」：
+    // 真机实测 6 次里 2 次 2.04%、4 次 19~22%（异常值还分几档，正是读到不同
+    // 残留数据的样子）。交给 GC 回收即可，TextPainter 本身没有必须显式释放的
+    // 外部资源。
   }
 
   void _paintCurves(Canvas canvas, _Projector project) {

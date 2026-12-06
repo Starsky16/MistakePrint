@@ -286,6 +286,48 @@ void main() {
     expect(image.blackDots, greaterThan(2000));
   });
 
+  testWidgets('同一题连续出图墨量必须完全一致（真机时好时坏的回归）', (WidgetTester tester) async {
+    // ⭐ 真机 bug（2026-12-06）：两个带默认公式的 fig 一起出图，**时好时坏**——
+    // 6 次里 2 次 2.04%、4 次 19~22%，异常值还分好几档。根因是 `_paintLabel`
+    // 在 `paint()` 里调 `TextPainter.dispose()`：paint 只把文字记进 canvas 的
+    // Picture，真正光栅化在之后的 `toImage()`，提前释放 Paragraph 原生资源会让
+    // 光栅化读到已释放内存，画出垃圾像素。GC 时机不确定 ⇒ 结果随机。
+    //
+    // 这条用例连跑多次，断言墨量完全相同，锁死非确定性。
+    FigureEntry make(String id) => FigureEntry(
+      id: id,
+      name: 'y=x^2-2',
+      kind: 'function',
+      figure: buildFunctionFigure(expressions: <String>['x^2-2']),
+    );
+    final Set<int> inks = <int>{};
+    for (int i = 0; i < 5; i++) {
+      late PrintImage image;
+      await tester.runAsync(() async {
+        image = await const PrintRenderer().render(
+          '[[fig1]]\n\n[[fig2]]',
+          kPaperangP1Default,
+          figures: <String, FigureEntry>{
+            'fig1': make('fig1'),
+            'fig2': make('fig2'),
+          },
+        );
+      });
+      inks.add(image.blackDots);
+    }
+    debugPrint('[稳定] 连续 5 次黑点 $inks');
+    expect(
+      inks,
+      hasLength(1),
+      reason: '同一输入应产出完全一致的墨量，实际出现 ${inks.length} 种：$inks',
+    );
+    expect(
+      inks.single / (kPaperangP1Default.printableDotsWidth * 529),
+      lessThan(0.08),
+      reason: '墨量过高，曲线溢出到图块外面了',
+    );
+  });
+
   testWidgets('两个带默认公式的题图不会画出黑块（真机回归）', (WidgetTester tester) async {
     // ⭐ 真机 bug（2026-12-06）：两个都带默认公式 `x^2-2` 的 fig 一起出图，
     // 黑点率从 2.5% 涨到 23.66%，纸上出现整行全黑的大块。根因是曲线在值域外
