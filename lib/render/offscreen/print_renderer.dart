@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 
 import '../../figures/figure_store.dart';
@@ -59,13 +61,16 @@ class PrintRenderer {
 
   final OffscreenCanvas canvas;
 
-  /// [figures] 是题图 id → 图形规格；绘制在版式里同步完成，因此这里不需要任何
-  /// 预解码——这也正是题图从「贴位图」改成「现画」的直接收益：少一步异步等待，
-  /// 首帧不会再出现空白图。
+  /// [figures] 是题图 id → 图形规格；[figureImages] 是位图图源已解码的像素。
+  ///
+  /// 函数图在版式里同步现画，不需要任何预解码；位图必须在**调用前**解码好
+  /// （离屏管线的「排版 → 绘制 → toImage」全程同步不排帧，异步解码的首帧只有
+  /// 空白），所以它们由调用方准备好再传进来。
   Future<PrintImage> render(
     String text,
     PaperProfile profile, {
     Map<String, FigureEntry> figures = const <String, FigureEntry>{},
+    Map<String, ui.Image> figureImages = const <String, ui.Image>{},
     RenderProgressCallback? onProgress,
   }) async {
     // 超长输入先拒绝：排版与光栅化都要按内容规模付代价，越早停越省。
@@ -80,7 +85,12 @@ class PrintRenderer {
 
     // 排版权重较大（0.10~0.75），光栅化在引擎侧异步完成。
     final OffscreenCapture shot = await canvas.capture(
-      child: renderDocument(text, profile, figures: figures),
+      child: renderDocument(
+        text,
+        profile,
+        figures: figures,
+        figureImages: figureImages,
+      ),
       widthDots: profile.printableDotsWidth,
       onStage: (double progress, String stage) =>
           onProgress?.call(0.10 + progress * 0.65, stage),

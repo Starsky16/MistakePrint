@@ -4,6 +4,7 @@
 // test/share/share_service_test.dart 覆盖，这里只断言「页面接线对不对」。
 
 import 'dart:async';
+import 'dart:ui' as ui;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -60,6 +61,7 @@ class FakeRenderer extends PrintRenderer {
     String text,
     PaperProfile profile, {
     Map<String, FigureEntry> figures = const <String, FigureEntry>{},
+    Map<String, ui.Image> figureImages = const <String, ui.Image>{},
     RenderProgressCallback? onProgress,
   }) async {
     received.add(text);

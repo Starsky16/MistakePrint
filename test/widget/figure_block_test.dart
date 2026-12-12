@@ -7,9 +7,17 @@
 // 题图现在由 Dart 现画（`FunctionPlotView`），不再是贴一张位图，所以这里既可以
 // 断言尺寸，也能直接数墨点——整条链路不依赖 WebView，`flutter test` 里就能验。
 
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:mistake_print/domain/token.dart';
+import 'package:mistake_print/domain/tokenizer.dart';
+import 'package:mistake_print/figures/figure_images.dart';
+import 'package:mistake_print/figures/figure_spec.dart';
+import 'package:mistake_print/figures/figure_view.dart';
 import 'package:mistake_print/figures/figure_store.dart';
 import 'package:mistake_print/figures/function_plot.dart';
 import 'package:mistake_print/figures/function_spec.dart';
@@ -24,8 +32,7 @@ import '../support/test_fonts.dart';
 FigureEntry entryOf({String expr = 'x^2-2', String id = 'fig1'}) => FigureEntry(
   id: id,
   name: '图 $id',
-  kind: 'function',
-  figure: buildFunctionFigure(expressions: <String>[expr]),
+  spec: FunctionSpec(buildFunctionFigure(expressions: <String>[expr])),
 );
 
 /// 数「明显是墨」的像素：离屏树自带白底，未落墨处是纯白。
@@ -92,7 +99,7 @@ void main() {
     // 占位框只有 1 点边框，墨量远小于真图。
     expect(darkPixels(shot), lessThan(2000));
     // 占位框仍然占据同一块版位，不会把整题挤掉。
-    expect(find.byType(FunctionPlotView), findsOneWidget);
+    expect(find.byType(FigurePlaceholder), findsOneWidget);
   });
 
   testWidgets('显示宽被夹在版心宽度以内', (WidgetTester tester) async {
@@ -209,8 +216,7 @@ void main() {
                 'fig1': FigureEntry(
                   id: 'fig1',
                   name: '极端',
-                  kind: 'function',
-                  figure: fig,
+                  spec: FunctionSpec(fig),
                 ),
               },
             ),
@@ -268,4 +274,113 @@ void main() {
     const Token figure = Token(TokenKind.figure, 'fig1');
     expect(figure.isMath, isFalse);
   });
+
+  group('位图图源', () {
+    Map<String, FigureEntry> rasterEntry(int w, int h) => <String, FigureEntry>{
+      'fig1': FigureEntry(
+        id: 'fig1',
+        name: '位图',
+        spec: RasterSpec(file: 'fig1.png', width: w, height: h),
+      ),
+    };
+
+    testWidgets('按原始纵横比排高度', (WidgetTester tester) async {
+      final ui.Image image =
+          (await tester.runAsync<ui.Image?>(() => decodeRasterBytes(blackPng(8, 4))))!;
+      final Map<String, FigureEntry> figures = rasterEntry(8, 4);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: DocumentView(
+              tokens: tokenize('[[fig1]]'),
+              profile: kPaperangP1Default,
+              figures: figures,
+              figureImages: <String, ui.Image>{'fig1': image},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final Size size = tester.getSize(find.byType(RasterFigureView));
+      expect(size.width, kDefaultFigureDisplayWidthPx.toDouble());
+      // 8:4 的图正好是宽的一半。
+      expect(size.height, closeTo(size.width * 0.5, 0.001));
+    });
+
+    testWidgets('极端扁的图被夹到可读下限，不会压成一条线', (WidgetTester tester) async {
+      final ui.Image image =
+          (await tester.runAsync<ui.Image?>(() => decodeRasterBytes(blackPng(20, 1))))!;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: DocumentView(
+              tokens: tokenize('[[fig1]]'),
+              profile: kPaperangP1Default,
+              figures: rasterEntry(20, 1),
+              figureImages: <String, ui.Image>{'fig1': image},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final Size size = tester.getSize(find.byType(RasterFigureView));
+      expect(
+        size.height,
+        greaterThanOrEqualTo(size.width * kFigureMinHeightRatio - 0.001),
+      );
+    });
+
+    testWidgets('像素缺失时画占位框，不抛异常', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: DocumentView(
+              tokens: tokenize('[[fig1]]'),
+              profile: kPaperangP1Default,
+              figures: rasterEntry(8, 4),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(FigurePlaceholder), findsOneWidget);
+      expect(find.byType(RasterFigureView), findsOneWidget);
+    });
+
+    testWidgets('位图能真的落墨（不是白块）', (WidgetTester tester) async {
+      final ui.Image image =
+          (await tester.runAsync<ui.Image?>(() => decodeRasterBytes(blackPng(8, 4))))!;
+      final RawCapture shot = await renderCapture(
+        tester,
+        renderDocument(
+          '[[fig1]]',
+          kPaperangP1Default,
+          figures: rasterEntry(8, 4),
+          figureImages: <String, ui.Image>{'fig1': image},
+        ),
+      );
+      // 整张图是黑的，图块面积约 260×130 点，墨量必然远大于坐标轴那种几千点。
+      expect(darkPixels(shot), greaterThan(5000));
+    });
+  });
+}
+
+/// 造一张纯黑 PNG（宽:w 高:h）。
+Uint8List blackPng(int w, int h) {
+  final img.Image canvas = img.Image(width: w, height: h);
+  for (int y = 0; y < h; y++) {
+    for (int x = 0; x < w; x++) {
+      canvas.setPixelRgba(x, y, 0, 0, 0, 255);
+    }
+  }
+  return Uint8List.fromList(img.encodePng(canvas));
 }

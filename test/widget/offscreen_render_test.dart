@@ -12,6 +12,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mistake_print/figures/figure_spec.dart';
 import 'package:mistake_print/figures/figure_store.dart';
 import 'package:mistake_print/figures/function_spec.dart';
 import 'package:mistake_print/profiles/paper_profile.dart';
@@ -251,14 +252,12 @@ void main() {
       'fig1': FigureEntry(
         id: 'fig1',
         name: '抛物线',
-        kind: 'function',
-        figure: buildFunctionFigure(expressions: <String>['x^2-2']),
+        spec: FunctionSpec(buildFunctionFigure(expressions: <String>['x^2-2'])),
       ),
       'fig2': FigureEntry(
         id: 'fig2',
         name: '两条线',
-        kind: 'function',
-        figure: buildFunctionFigure(expressions: <String>['2x+1', 'sin(x)']),
+        spec: FunctionSpec(buildFunctionFigure(expressions: <String>['2x+1', 'sin(x)'])),
       ),
     };
 
@@ -297,8 +296,7 @@ void main() {
     FigureEntry make(String id) => FigureEntry(
       id: id,
       name: 'y=x^2-2',
-      kind: 'function',
-      figure: buildFunctionFigure(expressions: <String>['x^2-2']),
+      spec: FunctionSpec(buildFunctionFigure(expressions: <String>['x^2-2'])),
     );
     final Set<int> inks = <int>{};
     for (int i = 0; i < 5; i++) {
@@ -337,8 +335,7 @@ void main() {
     FigureEntry make(String id) => FigureEntry(
       id: id,
       name: 'y=x^2-2',
-      kind: 'function',
-      figure: buildFunctionFigure(expressions: <String>['x^2-2']),
+      spec: FunctionSpec(buildFunctionFigure(expressions: <String>['x^2-2'])),
     );
     late PrintImage image;
     await tester.runAsync(() async {

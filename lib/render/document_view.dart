@@ -1,9 +1,11 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 
 import '../domain/token.dart';
 import '../domain/tokenizer.dart';
 import '../figures/figure_store.dart';
-import '../figures/function_plot.dart';
+import '../figures/figure_view.dart';
 import '../profiles/paper_profile.dart';
 import 'layout/math_metrics.dart';
 import 'math/flutter_math_renderer.dart';
@@ -33,12 +35,14 @@ Widget renderDocument(
   PaperProfile profile, {
   MathRenderer renderer = const FlutterMathRenderer(),
   Map<String, FigureEntry> figures = const <String, FigureEntry>{},
+  Map<String, ui.Image> figureImages = const <String, ui.Image>{},
 }) =>
     DocumentView(
       tokens: tokenize(text),
       profile: profile,
       renderer: renderer,
       figures: figures,
+      figureImages: figureImages,
     );
 
 /// 把分词结果按 [profile] 的约束排成固定点阵宽度的列。
@@ -58,6 +62,7 @@ class DocumentView extends StatefulWidget {
     required this.profile,
     this.renderer = const FlutterMathRenderer(),
     this.figures = const <String, FigureEntry>{},
+    this.figureImages = const <String, ui.Image>{},
     this.debugFormulaSink,
   });
 
@@ -65,12 +70,19 @@ class DocumentView extends StatefulWidget {
   final PaperProfile profile;
   final MathRenderer renderer;
 
-  /// 题图 id → 已解码的位图。
+  /// 题图 id → 图形规格（怎么画）。
+  ///
+  /// 只描述「怎么画」，不含像素：函数图按当时的宽度现算，位图按已解码的
+  /// [figureImages] 贴上去。两种图源在这层完全同构，正文里的 `[[figN]]` 不必
+  /// 关心它是什么。
+  final Map<String, FigureEntry> figures;
+
+  /// 题图 id → 已解码的位图，只有位图图源需要。
   ///
   /// **必须是已解码的 `ui.Image`**：`Image.memory` 的解码是异步的，而离屏管线的
   /// 「排版 → 绘制 → toImage」全程同步不排帧，异步解码的图首帧只会画出空白占位
   /// （与 E6 的根号缺失同一类问题）。解码交给调用方在开拍之前完成。
-  final Map<String, FigureEntry> figures;
+  final Map<String, ui.Image> figureImages;
 
   /// 非空时每个渲染出的公式片段都会上报一次宽度；生产路径恒为 null。
   @visibleForTesting
@@ -168,10 +180,11 @@ class _DocumentViewState extends State<DocumentView> {
     return _withGaps(blocks);
   }
 
-  /// 题图块：按档案的显示宽居中，高由值域纵横比决定。
+  /// 题图块：按档案的显示宽居中，高由图源自己决定（函数图按值域，位图按纵横比）。
   ///
-  /// 图是**现画**的，不是贴图：换档案宽度会按新宽度重新绘制，曲线与刻度数字都是
-  /// 矢量语义，203 dpi 下不会被拉伸糊掉。图缺失时画一个细边框占位（并留一条
+  /// 图块本身不关心图源类型：分发由 [buildFigureView] 按 `kind` 完成。函数图是
+  /// **现画**的（换档案宽度会按新宽度重绘，203 dpi 下不会被拉伸糊掉）；位图是导入
+  /// 时已抖动成纯黑白的像素，这里只做缩放。图缺失时画一个细边框占位（并留一条
   /// 告警），不让整题渲染失败；告警文案由调用方（输入页）另行汇总进提示条。
   Widget _figureBlock(String id) {
     final double width = _figureWidth();
@@ -180,7 +193,12 @@ class _DocumentViewState extends State<DocumentView> {
       debugPrint('[版式] 缺少题图 $id，已用占位框代替');
     }
     return Center(
-      child: FunctionPlotView(figure: entry?.figure, width: width),
+      child: buildFigureView(
+        id: id,
+        entry: entry,
+        width: width,
+        rasterImage: widget.figureImages[id],
+      ),
     );
   }
 

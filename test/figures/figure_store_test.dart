@@ -4,8 +4,11 @@
 // 旧格式（第一期存 PNG 的记录）怎么降级、索引坏了会不会带崩整个库。
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:mistake_print/figures/figure_spec.dart';
 import 'package:mistake_print/figures/figure_store.dart';
 import 'package:mistake_print/figures/function_spec.dart';
 
@@ -15,8 +18,7 @@ FunctionFigure figureOf({String expr = 'x^2-2', double xMin = -6, double xMax = 
 FigureEntry entryOf(String id, {String expr = 'x^2-2'}) => FigureEntry(
   id: id,
   name: '图 $id',
-  kind: 'function',
-  figure: figureOf(expr: expr),
+  spec: FunctionSpec(figureOf(expr: expr)),
 );
 
 void main() {
@@ -37,9 +39,9 @@ void main() {
     final FigureEntry? got = await store.find('fig1');
     expect(got, isNotNull);
     expect(got!.name, '图 fig1');
-    expect(got.figure.expressions, <String>['x^2-2']);
-    expect(got.figure.xMin, -6);
-    expect(got.figure.xMax, 6);
+    expect(got.function!.expressions, <String>['x^2-2']);
+    expect(got.function!.xMin, -6);
+    expect(got.function!.xMax, 6);
     expect(got.reference, '[[fig1]]');
     expect(await store.list(), <String>['fig1']);
   });
@@ -48,7 +50,7 @@ void main() {
     await store.save(entryOf('fig1', expr: 'x'));
     await store.save(entryOf('fig1', expr: 'x^3'));
     expect(await store.list(), <String>['fig1']);
-    expect((await store.find('fig1'))!.figure.expressions, <String>['x^3']);
+    expect((await store.find('fig1'))!.function!.expressions, <String>['x^3']);
   });
 
   test('删除只删索引项，不影响别的图', () async {
@@ -96,7 +98,7 @@ void main() {
       'fig9',
     ]);
     expect(loaded.keys, <String>['fig1', 'fig2']);
-    expect(loaded['fig2']!.figure.expressions, <String>['x^2']);
+    expect(loaded['fig2']!.function!.expressions, <String>['x^2']);
   });
 
   test('load 传空集合直接返回空表', () async {
@@ -118,4 +120,76 @@ void main() {
       expect(nextFigureId(<String>['chart', 'figA', 'fig02']), 'fig3');
     });
   });
+
+  group('位图图源', () {
+    test('存字节后能读回，删条目时像素文件一起删', () async {
+      final Uint8List png = tinyPng();
+      final FigureEntry entry = FigureEntry(
+        id: 'fig5',
+        name: '半张图',
+        spec: const RasterSpec(file: 'fig5.png', width: 4, height: 2),
+      );
+      await store.save(entry, rasterPng: png);
+
+      final FigureEntry? found = await store.find('fig5');
+      expect(found!.raster!.file, 'fig5.png');
+      expect(found.raster!.width, 4);
+
+      final File file = File('${root.path}/figures/fig5.png');
+      expect(file.existsSync(), isTrue);
+      expect(await store.readRaster(found.raster!), png);
+
+      await store.delete('fig5');
+      expect(file.existsSync(), isFalse);
+      expect(await store.find('fig5'), isNull);
+    });
+
+    test('没给字节且文件不存在时拒绝保存，避免留下坏记录', () async {
+      final FigureEntry entry = FigureEntry(
+        id: 'fig6',
+        name: '缺像素',
+        spec: const RasterSpec(file: 'fig6.png', width: 4, height: 2),
+      );
+      expect(() => store.save(entry), throwsA(isA<ArgumentError>()));
+    });
+
+    test('loadRasterBytes 只挑位图，函数图不会进来', () async {
+      await store.save(
+        FigureEntry(
+          id: 'fig7',
+          name: '位图',
+          spec: const RasterSpec(file: 'fig7.png', width: 2, height: 2),
+        ),
+        rasterPng: tinyPng(),
+      );
+      await store.save(entryOf('fig1'));
+
+      final Map<String, FigureEntry> all = await store.load(<String>[
+        'fig1',
+        'fig7',
+      ]);
+      final Map<String, Uint8List> bytes = await store.loadRasterBytes(all);
+      expect(bytes.keys, <String>['fig7']);
+    });
+
+    test('像素文件被人删掉时读回 null，不抛异常', () async {
+      await store.save(
+        FigureEntry(
+          id: 'fig8',
+          name: '孤儿',
+          spec: const RasterSpec(file: 'fig8.png', width: 2, height: 2),
+        ),
+        rasterPng: tinyPng(),
+      );
+      File('${root.path}/figures/fig8.png').deleteSync();
+
+      final FigureEntry found = (await store.find('fig8'))!;
+      expect(await store.readRaster(found.raster!), isNull);
+    });
+  });
 }
+
+/// 造一张最小可解码的 PNG（4×2 全黑），用于位图落盘与解码测试。
+Uint8List tinyPng() => Uint8List.fromList(
+  img.encodePng(img.Image(width: 4, height: 2)),
+);

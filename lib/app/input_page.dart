@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
@@ -6,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import '../domain/input_preprocess.dart';
 import '../domain/token.dart';
 import '../domain/tokenizer.dart';
+import '../figures/figure_images.dart';
 import '../figures/figure_store.dart';
 import '../profiles/paper_profile.dart';
 import '../render/offscreen/offscreen_canvas.dart';
@@ -174,6 +176,11 @@ class _InputPageState extends State<InputPage> {
         notices.add('找不到题图 $id，已用占位框代替');
       }
     }
+    // 位图图源要先解码好：离屏管线不排帧，异步解码的图只会画成空白。
+    final Map<String, ui.Image> figureImages = await decodeRasterFigures(
+      store,
+      figures,
+    );
     setState(() {
       _rendering = true;
       _error = null;
@@ -186,6 +193,7 @@ class _InputPageState extends State<InputPage> {
         prepared.text,
         profile,
         figures: figures,
+        figureImages: figureImages,
         onProgress: (double progress, String stage) {
           if (!mounted) return;
           setState(() {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../figures/figure_spec.dart';
 import '../figures/figure_store.dart';
 import '../figures/function_plot.dart';
 import '../figures/function_spec.dart';
@@ -101,7 +102,7 @@ class _FigureDialogState extends State<_FigureDialog> {
           ? figure.label
           : _name.text.trim();
       await widget.store.save(
-        FigureEntry(id: id, name: name, kind: 'function', figure: figure),
+        FigureEntry(id: id, name: name, spec: FunctionSpec(figure)),
       );
       if (!mounted) return;
       Navigator.of(context).pop(FigureInsertResult(id: id));
