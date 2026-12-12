@@ -1,6 +1,7 @@
 package com.starksky16.mistake_print
 
 import android.Manifest
+import android.app.Activity
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Intent
@@ -13,8 +14,6 @@ import android.opengl.GLES20
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -46,6 +45,7 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
         private const val CHANNEL_MMJ = "mistake_print/mmj"
         private const val CHANNEL_MEDIA = "mistake_print/media"
         private const val MAX_PICK_BYTES = 32L * 1024 * 1024
+        private const val REQ_PICK = 201
         private const val ALBUM_DIR = "Pictures/MistakePrint"
         private const val ALBUM_NAME = "MistakePrint"
         private const val REQ_WRITE = 101
@@ -67,35 +67,56 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
     private var mediaChannel: MethodChannel? = null
 
     /**
-     * 系统相册选图（Android 13+ 走照片选择器，低版本自动回落系统文件选择器）。
+     * 系统相册选图：走 `ACTION_OPEN_DOCUMENT`，不需要任何存储权限。
      *
-     * 用 PickVisualMedia 而不是自己发 ACTION_OPEN_DOCUMENT：前者不需要任何存储
-     * 权限，系统只把用户挑中的那一张交给我们，也不会多出「全部照片访问」的授权。
+     * 没有用 androidx 的 `PickVisualMedia`：本项目的 compileClasspath 里没有
+     * `androidx.activity`，`registerForActivityResult` 解析不到。自己发
+     * `ACTION_OPEN_DOCUMENT` + `onActivityResult` 是同样无权限、兼容到 API 19 的
+     * 做法，代价是 Android 13+ 也走系统文件选择器而不是照片选择器。
      */
-    private val pickImageLauncher =
-        registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-            val result = pendingPick
+    private fun launchPickImage(result: MethodChannel.Result) {
+        pendingPick = result
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_PICK)
+        } catch (e: Exception) {
             pendingPick = null
-            if (result == null) return@registerForActivityResult
-            if (uri == null) {
-                // 用户取消：返回 null，不是错误。
-                result.success(null)
-                return@registerForActivityResult
-            }
-            try {
-                val size = contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
-                if (size > MAX_PICK_BYTES) {
-                    result.error("too_large", "这张图 ${
-                        size / 1024 / 1024
-                    } MB，超过 32 MB 上限", null)
-                    return@registerForActivityResult
-                }
-                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                result.success(bytes)
-            } catch (e: Exception) {
-                result.error("pick_failed", e.message ?: "读取图片失败", null)
-            }
+            result.error("pick_failed", e.message ?: "打不开相册", null)
         }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_PICK) return
+        val result = pendingPick
+        pendingPick = null
+        if (result == null) return
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            // 用户取消：返回 null，不是错误。
+            result.success(null)
+            return
+        }
+        try {
+            val size = contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+            if (size > MAX_PICK_BYTES) {
+                result.error(
+                    "too_large",
+                    "这张图 ${size / 1024 / 1024} MB，超过 32 MB 上限",
+                    null,
+                )
+                return
+            }
+            result.success(contentResolver.openInputStream(uri)?.use { it.readBytes() })
+        } catch (e: Exception) {
+            result.error("pick_failed", e.message ?: "读取图片失败", null)
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -213,15 +234,7 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
             result.error("busy", "上一次选图还没结束", null)
             return
         }
-        pendingPick = result
-        try {
-            pickImageLauncher.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-            )
-        } catch (e: Exception) {
-            pendingPick = null
-            result.error("pick_failed", e.message ?: "打不开相册", null)
-        }
+        launchPickImage(result)
     }
 
     override fun onDestroy() {

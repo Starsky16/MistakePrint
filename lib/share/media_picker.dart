@@ -17,8 +17,8 @@ class MediaPickException implements Exception {
 
 /// 打开系统相册让用户挑一张图，返回原始字节；**用户取消返回 null**。
 ///
-/// Android 侧走 `PickVisualMedia`：Android 13 起是系统照片选择器，低版本自动回落
-/// 到系统文件选择器，两种情况都不需要申请存储权限。
+/// Android 侧走 `ACTION_OPEN_DOCUMENT`：不需要任何存储权限，从相册或文件管理器里
+/// 挑一张就行（代价是 Android 13+ 也走系统文件选择器，不是照片选择器）。
 Future<Uint8List?> pickImageBytes() async {
   try {
     return await kMediaChannel.invokeMethod<Uint8List>('pickImage');
