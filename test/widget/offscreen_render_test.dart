@@ -13,7 +13,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mistake_print/figures/figure_spec.dart';
+import 'package:image/image.dart' as img;
+import 'package:mistake_print/figures/figure_images.dart';
 import 'package:mistake_print/figures/figure_store.dart';
+import 'package:mistake_print/figures/image_import.dart';
 import 'package:mistake_print/figures/function_spec.dart';
 import 'package:mistake_print/profiles/paper_profile.dart';
 import 'package:mistake_print/render/document_view.dart';
@@ -386,4 +389,59 @@ void main() {
     expect(images, hasLength(1));
     expect(images.single.debugDisposed, isTrue, reason: '捕获用图必须立即释放');
   });
+
+  testWidgets('位图题图走完整出图管线：落盘 → 读回 → 解码 → 出图', (WidgetTester tester) async {
+    final Directory root = Directory.systemTemp.createTempSync('fig-e2e');
+    addTearDown(() {
+      if (root.existsSync()) root.deleteSync(recursive: true);
+    });
+    final FigureStore store = FigureStore(root: root);
+
+    late Map<String, FigureEntry> loaded;
+    late Map<String, ui.Image> images;
+    // 落盘与解码都是真实 IO / 真实异步，fake async 里不会自己完成。
+    await tester.runAsync(() async {
+      final ImportedFigure imported = importFigureImage(
+        solidPng(0, width: 64, height: 32),
+        id: 'fig1',
+      )!;
+      await store.save(
+        FigureEntry(id: 'fig1', name: '纯黑块', spec: imported.spec),
+        rasterPng: imported.png,
+      );
+      loaded = await store.load(<String>['fig1']);
+      images = await decodeRasterFigures(store, loaded);
+    });
+
+    expect(loaded.keys, <String>['fig1']);
+    expect(images.keys, <String>['fig1']);
+
+    final RawCapture shot = await renderCapture(
+      tester,
+      renderDocument(
+        '[[fig1]]',
+        kPaperangP1Default,
+        figures: loaded,
+        figureImages: images,
+      ),
+    );
+
+    // 整块黑图排到 260 点宽、约 130 点高，墨量必然远超文字级别的几千点。
+    int dark = 0;
+    for (int i = 0; i < shot.rgba.length; i += 4) {
+      if (shot.rgba[i] < 128) dark++;
+    }
+    expect(dark, greaterThan(5000));
+  });
+}
+
+/// 造一张纯色 PNG。
+Uint8List solidPng(int v, {required int width, required int height}) {
+  final img.Image canvas = img.Image(width: width, height: height);
+  for (int y = 0; y < height; y++) {
+    for (int x = 0; x < width; x++) {
+      canvas.setPixelRgba(x, y, v, v, v, 255);
+    }
+  }
+  return Uint8List.fromList(img.encodePng(canvas));
 }

@@ -28,3 +28,24 @@ Future<Uint8List?> pickImageBytes() async {
     throw const MediaPickException('当前平台不支持选图');
   }
 }
+
+/// 取走「别的 App 分享进来」的图片字节；没有待处理分享时返回 null。
+///
+/// 安卓侧把分享的图先存着，等这里来取：冷启动时 Dart 还没准备好，主动推过去会丢。
+Future<Uint8List?> consumeSharedImage() async {
+  try {
+    return await kMediaChannel.invokeMethod<Uint8List>('consumeSharedImage');
+  } on PlatformException catch (error) {
+    throw MediaPickException(error.message ?? '读取分享的图片失败');
+  } on MissingPluginException {
+    return null;
+  }
+}
+
+/// 监听「有新分享图到了」（应用已在运行时被再次分享）。会覆盖之前的处理器。
+void listenSharedImages(void Function() onArrived) {
+  kMediaChannel.setMethodCallHandler((MethodCall call) async {
+    if (call.method == 'sharedImageArrived') onArrived();
+    return null;
+  });
+}

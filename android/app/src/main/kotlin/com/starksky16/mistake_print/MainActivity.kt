@@ -60,6 +60,12 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
     /** 选图进行中的调用方；同一时刻只允许一次。 */
     private var pendingPick: MethodChannel.Result? = null
 
+    /** 别的 App 分享进来的图片；等 Dart 侧来取。 */
+    private var pendingSharedUri: Uri? = null
+
+    /** 选图通道引用，热启动时用来反向通知 Dart「有新的分享图到了」。 */
+    private var mediaChannel: MethodChannel? = null
+
     /**
      * 系统相册选图（Android 13+ 走照片选择器，低版本自动回落系统文件选择器）。
      *
@@ -97,13 +103,16 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
             .setMethodCallHandler(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_MMJ)
             .setMethodCallHandler { call, result -> handleMmj(call, result) }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_MEDIA)
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "pickImage" -> handlePickImage(result)
-                    else -> result.notImplemented()
-                }
+        mediaChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_MEDIA)
+        mediaChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "pickImage" -> handlePickImage(result)
+                "consumeSharedImage" -> handleConsumeSharedImage(result)
+                else -> result.notImplemented()
             }
+        }
+        // 冷启动：启动意图本身就可能是「分享图片」。
+        captureSharedIntent(intent, notifyDart = false)
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -151,6 +160,50 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
             }
             "maxTextureSize" -> result.success(queryMaxTextureSize())
             else -> result.notImplemented()
+        }
+    }
+
+    /**
+     * 记下启动意图里带的分享图。
+     *
+     * 冷启动时 Dart 侧还没准备好，所以只存下来等它来取（[notifyDart] 为 false）；
+     * 热启动（singleTop + onNewIntent）时 Dart 已经在跑，递个消息过去让它来取。
+     */
+    private fun captureSharedIntent(intent: Intent?, notifyDart: Boolean) {
+        if (intent == null) return
+        if (intent.action != Intent.ACTION_SEND) return
+        @Suppress("DEPRECATION")
+        val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return
+        pendingSharedUri = uri
+        if (notifyDart) mediaChannel?.invokeMethod("sharedImageArrived", null)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureSharedIntent(intent, notifyDart = true)
+    }
+
+    /** Dart 侧来取走分享的图片；没有就返回 null。 */
+    private fun handleConsumeSharedImage(result: MethodChannel.Result) {
+        val uri = pendingSharedUri
+        pendingSharedUri = null
+        if (uri == null) {
+            result.success(null)
+            return
+        }
+        try {
+            val size = contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+            if (size > MAX_PICK_BYTES) {
+                result.error("too_large", "这张图 ${
+                    size / 1024 / 1024
+                } MB，超过 32 MB 上限", null)
+                return
+            }
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            result.success(bytes)
+        } catch (e: Exception) {
+            result.error("read_failed", e.message ?: "读取分享的图片失败", null)
         }
     }
 

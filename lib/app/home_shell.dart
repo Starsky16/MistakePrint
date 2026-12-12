@@ -1,7 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 
+import '../figures/figure_import_service.dart';
 import '../figures/figure_store.dart';
 import '../render/offscreen/print_renderer.dart';
 import '../share/gallery_store.dart';
@@ -44,6 +46,57 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
 
+  /// 换一个值就重建图库页，让它重新读一遍题图库（分享导入后用）。
+  int _libraryEpoch = 0;
+
+  FigureStore? _sharedStore;
+
+  @override
+  void initState() {
+    super.initState();
+    listenSharedImages(_drainSharedImage);
+    // 冷启动也可能是「分享图片」进来的：启动后取一次。
+    WidgetsBinding.instance.addPostFrameCallback((_) => _drainSharedImage());
+  }
+
+  Future<FigureStore> _figureStore() async {
+    final FigureStore? cached = _sharedStore;
+    if (cached != null) return cached;
+    final FigureStore store = widget.figureStoreProvider != null
+        ? await widget.figureStoreProvider!()
+        : FigureStore(root: await getApplicationSupportDirectory());
+    _sharedStore = store;
+    return store;
+  }
+
+  /// 把别的 App 分享进来的图存进题图库，然后跳到图库 tab。
+  Future<void> _drainSharedImage() async {
+    final Uint8List? bytes;
+    try {
+      bytes = await consumeSharedImage();
+    } on MediaPickException catch (error) {
+      if (mounted) _toast('${error.message}');
+      return;
+    }
+    if (bytes == null || !mounted) return;
+    final ImportedFigureResult? result = await importImageToStore(
+      await _figureStore(),
+      bytes,
+    );
+    if (!mounted) return;
+    setState(() {
+      _index = 1;
+      _libraryEpoch++;
+    });
+    _toast(result == null ? '分享的这张图解码不出来' : '已从分享导入 ${result.id}');
+  }
+
+  void _toast(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -59,6 +112,7 @@ class _HomeShellState extends State<HomeShell> {
             onOpenGallery: () => setState(() => _index = 1),
           ),
           LibraryPage(
+            key: ValueKey<int>(_libraryEpoch),
             galleryStore: widget.galleryStore,
             figureStoreProvider: widget.figureStoreProvider,
             pickImage: widget.pickImage,
