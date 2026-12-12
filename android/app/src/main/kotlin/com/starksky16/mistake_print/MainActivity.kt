@@ -13,6 +13,8 @@ import android.opengl.GLES20
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -42,6 +44,8 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
     companion object {
         private const val CHANNEL = "mistake_print/gallery"
         private const val CHANNEL_MMJ = "mistake_print/mmj"
+        private const val CHANNEL_MEDIA = "mistake_print/media"
+        private const val MAX_PICK_BYTES = 32L * 1024 * 1024
         private const val ALBUM_DIR = "Pictures/MistakePrint"
         private const val ALBUM_NAME = "MistakePrint"
         private const val REQ_WRITE = 101
@@ -53,12 +57,53 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
     private var pendingBt: MethodChannel.Result? = null
     private val mmjPrinter = MmjPrinter()
 
+    /** 选图进行中的调用方；同一时刻只允许一次。 */
+    private var pendingPick: MethodChannel.Result? = null
+
+    /**
+     * 系统相册选图（Android 13+ 走照片选择器，低版本自动回落系统文件选择器）。
+     *
+     * 用 PickVisualMedia 而不是自己发 ACTION_OPEN_DOCUMENT：前者不需要任何存储
+     * 权限，系统只把用户挑中的那一张交给我们，也不会多出「全部照片访问」的授权。
+     */
+    private val pickImageLauncher =
+        registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            val result = pendingPick
+            pendingPick = null
+            if (result == null) return@registerForActivityResult
+            if (uri == null) {
+                // 用户取消：返回 null，不是错误。
+                result.success(null)
+                return@registerForActivityResult
+            }
+            try {
+                val size = contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+                if (size > MAX_PICK_BYTES) {
+                    result.error("too_large", "这张图 ${
+                        size / 1024 / 1024
+                    } MB，超过 32 MB 上限", null)
+                    return@registerForActivityResult
+                }
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                result.success(bytes)
+            } catch (e: Exception) {
+                result.error("pick_failed", e.message ?: "读取图片失败", null)
+            }
+        }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_MMJ)
             .setMethodCallHandler { call, result -> handleMmj(call, result) }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_MEDIA)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "pickImage" -> handlePickImage(result)
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -107,6 +152,31 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
             "maxTextureSize" -> result.success(queryMaxTextureSize())
             else -> result.notImplemented()
         }
+    }
+
+    /** 打开相册选一张图；用户取消返回 null。 */
+    private fun handlePickImage(result: MethodChannel.Result) {
+        if (pendingPick != null) {
+            result.error("busy", "上一次选图还没结束", null)
+            return
+        }
+        pendingPick = result
+        try {
+            pickImageLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        } catch (e: Exception) {
+            pendingPick = null
+            result.error("pick_failed", e.message ?: "打不开相册", null)
+        }
+    }
+
+    override fun onDestroy() {
+        // 选图中途 Activity 被销毁（旋转、被系统回收）时要先把 Result 结掉，
+        // 否则 Dart 侧会一直挂着等，重建后那次等待永远不会有回应。
+        pendingPick?.success(null)
+        pendingPick = null
+        super.onDestroy()
     }
 
     // ===== E3 直连打印（实验）=====

@@ -40,11 +40,31 @@ void main() {
     expect(materialApp.theme?.useMaterial3, isTrue);
   });
 
-  testWidgets('首页带设置入口与生成按钮', (WidgetTester tester) async {
+  testWidgets('首页是打印入口，不是空输入框', (WidgetTester tester) async {
     await tester.pumpWidget(app());
+    await tester.pump();
 
-    expect(find.byTooltip('设置'), findsOneWidget);
-    expect(find.text('生成图片'), findsOneWidget);
+    // 首页先告诉用户「能打什么」。
+    expect(find.text('粘贴题干出图'), findsOneWidget);
+    expect(find.text('函数图像'), findsOneWidget);
+    expect(find.text('最近生成'), findsOneWidget);
+  });
+
+  testWidgets('底部有打印 / 图库 / 设置三个 tab', (WidgetTester tester) async {
+    await tester.pumpWidget(app());
+    await tester.pump();
+
+    final NavigationBar bar = tester.widget<NavigationBar>(
+      find.byType(NavigationBar),
+    );
+    expect(bar.destinations, hasLength(3));
+    expect(
+      bar.destinations
+          .cast<NavigationDestination>()
+          .map((NavigationDestination d) => d.label)
+          .toList(),
+      <String>['打印', '图库', '设置'],
+    );
   });
 
   testWidgets('捆绑字体可从 asset 加载', (WidgetTester tester) async {
