@@ -4,6 +4,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../figures/figure_spec.dart';
 import '../figures/figure_store.dart';
+import '../figures/svg_bounds.dart';
 
 /// 给 AI 的提示词：把它复制过去，拿回来的就是能直接用的 SVG。
 ///
@@ -92,7 +93,11 @@ class _SvgFigureDialogState extends State<_SvgFigureDialog> {
     setState(() => _busy = true);
     try {
       final String id = nextFigureId(await widget.store.list());
-      final (int width, int height) = svgViewBoxSize(source);
+      // 入库前先归一化：扩完 viewBox 再读尺寸，否则存的宽高比和实际画的不一致。
+      final String normalized = normalizeSvgViewBox(
+        ensureSvgFontFamily(source),
+      );
+      final (int width, int height) = svgViewBoxSize(normalized);
       final String name = _name.text.trim().isEmpty
           ? '图 $id'
           : _name.text.trim();
@@ -101,7 +106,7 @@ class _SvgFigureDialogState extends State<_SvgFigureDialog> {
           id: id,
           name: name,
           spec: SvgSpec(
-            source: ensureSvgFontFamily(source),
+            source: normalized,
             width: width,
             height: height,
           ),

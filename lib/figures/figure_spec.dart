@@ -156,6 +156,24 @@ String ensureSvgFontFamily(String source, {String family = 'NotoSansSC'}) {
   );
 }
 
+/// 读出 viewBox 的完整矩形 `(x, y, w, h)`；没有 viewBox 时退回 width/height。
+(double, double, double, double) svgViewBoxRect(String source) {
+  final RegExpMatch? m = RegExp(
+    r'viewBox\s*=\s*[\x22\x27]\s*([-\d.]+)[\s,]+([-\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)',
+    caseSensitive: false,
+  ).firstMatch(source);
+  if (m != null) {
+    return (
+      double.tryParse(m.group(1)!) ?? 0,
+      double.tryParse(m.group(2)!) ?? 0,
+      double.tryParse(m.group(3)!) ?? 0,
+      double.tryParse(m.group(4)!) ?? 0,
+    );
+  }
+  final (int w, int h) = svgViewBoxSize(source);
+  return (0, 0, w.toDouble(), h.toDouble());
+}
+
 /// 从 SVG 源码里读 viewBox 的宽高；读不出来返回 (0, 0)。
 (int, int) svgViewBoxSize(String source) {
   final RegExpMatch? box = RegExp(

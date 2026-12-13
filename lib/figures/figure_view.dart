@@ -6,6 +6,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import 'figure_spec.dart';
 import 'figure_store.dart';
+import 'svg_bounds.dart';
 import '../render/text/text_styles.dart';
 import 'function_plot.dart';
 
@@ -93,7 +94,8 @@ class SvgFigureView extends StatelessWidget {
       child: ColoredBox(
         color: const Color(0xFFFFFFFF),
         child: SvgPicture.string(
-          ensureSvgFontFamily(spec.source),
+          // 先补字体再扩 viewBox：AI 常把图形画到 viewBox 外面，SVG 会直接裁掉。
+          normalizeSvgViewBox(ensureSvgFontFamily(spec.source)),
           fit: BoxFit.contain,
         ),
       ),
