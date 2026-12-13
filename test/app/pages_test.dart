@@ -518,8 +518,10 @@ void main() {
     });
   });
 
-  group('输入页 · 题图入口', () {
-    testWidgets('工具栏有「插入函数图像」按钮，未出图时可用', (WidgetTester tester) async {
+  group('输入页 · 工具栏', () {
+    // 加图入口统一收敛到图库 tab 了（相册 / SVG / 函数图像都在那里），输入页不再
+    // 重复放一个函数图按钮。这条断言防止有人顺手加回来。
+    testWidgets('不再提供「插入函数图像」按钮，只保留填入样例', (WidgetTester tester) async {
       await tester.pumpWidget(
         wrap(
           controller(),
@@ -531,7 +533,7 @@ void main() {
         ),
       );
 
-      expect(find.byTooltip('插入函数图像'), findsOneWidget);
+      expect(find.byTooltip('插入函数图像'), findsNothing);
       expect(find.byTooltip('填入样例'), findsOneWidget);
     });
   });

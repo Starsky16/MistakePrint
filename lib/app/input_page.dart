@@ -16,7 +16,6 @@ import '../share/gallery_store.dart';
 import '../state/app_prefs.dart';
 import '../state/profile_controller.dart';
 import 'app_version.dart';
-import 'figure_dialog.dart';
 import 'preview_page.dart';
 import 'settings_page.dart';
 
@@ -126,26 +125,6 @@ class _InputPageState extends State<InputPage> {
         : FigureStore(root: await getApplicationSupportDirectory());
     _figures = store;
     return store;
-  }
-
-  /// 打开插入函数图像弹窗，成功后把 `[[figN]]` 插到光标处。
-  Future<void> _insertFigure() async {
-    final FigureStore store = await _figureStore();
-    if (!mounted) return;
-    final PaperProfile profile = ProfileScope.of(context).profile;
-    final FigureInsertResult? result = await showFigureDialog(
-      context,
-      store: store,
-      profile: profile,
-    );
-    if (result == null || !mounted) return;
-    final TextSelection selection = _text.selection;
-    final int cursor = selection.isValid ? selection.start : _text.text.length;
-    final String reference = '[[${result.id}]]';
-    _text.value = TextEditingValue(
-      text: _text.text.replaceRange(cursor, cursor, reference),
-      selection: TextSelection.collapsed(offset: cursor + reference.length),
-    );
   }
 
   Future<void> _render() async {
@@ -283,23 +262,11 @@ class _InputPageState extends State<InputPage> {
                   alignLabelWithHint: true,
                   labelText: '题干（直接粘贴 AI 解答即可，裸 LaTeX 会自动识别）',
                   hintText: kSampleText,
-                  suffixIcon: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      IconButton(
-                        onPressed: _rendering
-                            ? null
-                            : () => unawaited(_insertFigure()),
-                        icon: const Icon(Icons.show_chart),
-                        tooltip: '插入函数图像',
-                      ),
-                      IconButton(
-                        onPressed:
-                            _rendering ? null : () => _text.text = kSampleText,
-                        icon: const Icon(Icons.auto_awesome_outlined),
-                        tooltip: '填入样例',
-                      ),
-                    ],
+                  suffixIcon: IconButton(
+                    onPressed:
+                        _rendering ? null : () => _text.text = kSampleText,
+                    icon: const Icon(Icons.auto_awesome_outlined),
+                    tooltip: '填入样例',
                   ),
                 ),
               ),
