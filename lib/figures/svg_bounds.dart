@@ -21,7 +21,7 @@ String normalizeSvgViewBox(String source, {double padding = 0.04}) {
   final (double vx, double vy, double vw, double vh) = svgViewBoxRect(source);
   if (vw <= 0 || vh <= 0) return source;
 
-  final _Bounds? content = svgContentBounds(source);
+  final _Bounds? content = _svgContentBounds(source);
   if (content == null) return source;
 
   final double left = math.min(vx, content.left);
@@ -55,7 +55,7 @@ String normalizeSvgViewBox(String source, {double padding = 0.04}) {
 }
 
 /// 所有图元的真实包围盒；一个都解析不出来时返回 null。
-_Bounds? svgContentBounds(String source) {
+_Bounds? _svgContentBounds(String source) {
   _Bounds? box;
   void take(double x, double y) {
     if (!x.isFinite || !y.isFinite) return;

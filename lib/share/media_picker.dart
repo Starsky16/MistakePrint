@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter/services.dart';
 
 /// 选图通道名（Android MainActivity 里同名 MethodChannel）。

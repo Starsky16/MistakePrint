@@ -152,7 +152,7 @@ class _PrintHomePageState extends State<PrintHomePage> {
     } on MediaPickException catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${error.message}')),
+        SnackBar(content: Text(error.message)),
       );
     } on Exception catch (error) {
       if (!mounted) return;

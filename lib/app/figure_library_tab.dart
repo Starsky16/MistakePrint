@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -103,7 +101,7 @@ class _FigureLibraryTabState extends State<FigureLibraryTab> {
     } on MediaPickException catch (error) {
       if (!mounted) return;
       setState(() => _busy = false);
-      _toast('${error.message}');
+      _toast(error.message);
     } on Exception catch (error) {
       if (!mounted) return;
       setState(() => _busy = false);

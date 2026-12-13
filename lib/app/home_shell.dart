@@ -75,7 +75,7 @@ class _HomeShellState extends State<HomeShell> {
     try {
       bytes = await consumeSharedImage();
     } on MediaPickException catch (error) {
-      if (mounted) _toast('${error.message}');
+      if (mounted) _toast(error.message);
       return;
     }
     if (bytes == null || !mounted) return;
