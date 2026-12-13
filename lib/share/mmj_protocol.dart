@@ -2,17 +2,40 @@ import 'dart:typed_data';
 
 /// 喵喵机 P1 经典蓝牙（SPP）指令帧构造。
 ///
-/// 协议事实来源：官方 App 逆向（`0207` 子命令 25 = 浓度）+ 社区实现公开的帧结构
-/// （`[0x02][cmd][seq][len u16][payload][crc32 u32][0x03]`，CRC 种子 0x35769521）。
+/// 协议事实来源：2026-12-13 抓官方 App 的 HCI 日志 + 反编译 APK
+/// （`com.paperang.libprinter.utils.CommUtil.packData_02`）实证，帧结构为
+/// `[0x02][cmd][分包序号][len u16 LE][payload][crc32 u32 LE][0x03]`。
+///
+/// 与打印机交互的硬事实（每条都对着抓包里的真帧验证过）：
+/// - 第三个字节是**分包序号**（0、1、2…），同一条指令内从 0 开始；不是「剩余帧数」。
+/// - CRC 是标准 zlib CRC32（poly 0xEDB88320），但**种子按命令分**：`cmd == 0x18`
+///   用固定 [kCrcSeed]（0x35769521），其余命令用会话密钥；官方 `initCrc32Key()`
+///   从 `CRC32TAB[random]` 里取，而 `T[0] == 0`，P1L 实测退化成 0，故用 [kCrcSeedSession]。
+/// - 点阵不压缩：SPP 直连发的是原始 1 位点阵（`MMJ_PrinterImgBinData` 只做缩放 + 误差扩散）。
+/// - 官方每包切 **960 字节 = 48 × 20 行**，见 [kChunkBytes]。
+///
 /// 本文件只做纯字节拼装，不涉及蓝牙，便于单测。
 class MmjProtocol {
   MmjProtocol._();
 
-  /// CRC32 种子（社区实现与官方一致；改 key 需先下发 PRT_SET_CRC_KEY）。
+  /// `cmd == 0x18` 专用 CRC32 种子。其它命令用它只会被固件静默丢弃或忽略。
   static const int kCrcSeed = 0x35769521;
+
+  /// 会话 CRC32 种子。官方 `initCrc32Key()` 取 `CRC32TAB[random]`，`T[0] == 0`，
+  /// P1L 实测就是 0（抓包里 0x0A/0x19/0x2C/0x30/0x42 等帧逐帧验过）。
+  static const int kCrcSeedSession = 0;
+
+  /// 需要固定种子的命令号（官方 `crc32_standard`），目前只见 0x18。
+  static const int cmdCrcStandard = 0x18;
 
   /// 每行字节数：384 点 / 8。
   static const int kRowBytes = 48;
+
+  /// 每包字节数 = 48 × 20 行。官方 App 就按这个切，行数与打印机行缓冲对齐。
+  static const int kChunkBytes = kRowBytes * kRowsPerChunk;
+
+  /// 每包行数。
+  static const int kRowsPerChunk = 20;
 
   /// 指令号（与 `BtCommandByte` 一致）。
   static const int cmdPrintData = 0;
@@ -27,18 +50,19 @@ class MmjProtocol {
 
   /// 组装一帧。帧长 = 5 + payload + 4 + 1。
   ///
-  /// 第三个字节是 **packet_remain**（本帧之后还剩几帧），不是自增序号：
-  /// 2026-11-29 真机证实，按序号发送会被 P1L 固件整串丢弃。
-  static Uint8List packet(int cmd, int packetRemain, List<int> payload) {
+  /// [index] 是**同一条指令内的分包序号**（官方 `packPerBytes(list, cmd, index)`
+  /// 直接把 index 写进第三字节）。⚠️ 旧实现把它当「剩余帧数」并配合全局递增序号，
+  /// 那是错的——2026-12-13 抓包逐帧比对官方数据后更正。
+  static Uint8List packet(int cmd, int index, List<int> payload) {
     final int len = payload.length;
     final Uint8List out = Uint8List(10 + len);
     out[0] = 0x02;
     out[1] = cmd & 0xFF;
-    out[2] = packetRemain & 0xFF;
+    out[2] = index & 0xFF;
     out[3] = len & 0xFF;
     out[4] = (len >> 8) & 0xFF;
     out.setRange(5, 5 + len, payload);
-    final int crc = crc32(payload, kCrcSeed);
+    final int crc = crc32(payload, crcSeedFor(cmd));
     out[5 + len] = crc & 0xFF;
     out[6 + len] = (crc >> 8) & 0xFF;
     out[7 + len] = (crc >> 16) & 0xFF;
@@ -46,6 +70,10 @@ class MmjProtocol {
     out[9 + len] = 0x03;
     return out;
   }
+
+  /// 按命令选 CRC 种子：只有 [cmdCrcStandard]（0x18）用固定种子，其余用会话种子。
+  static int crcSeedFor(int cmd) =>
+      (cmd & 0xFF) == cmdCrcStandard ? kCrcSeed : kCrcSeedSession;
 
   /// zlib 语义的 CRC32（初始 0xFFFFFFFF、末尾取反），种子为 [seed]。
   static int crc32(List<int> data, int seed) {
@@ -71,17 +99,17 @@ class MmjProtocol {
   }
 
   /// 浓度帧（payload 单字节）。
-  static Uint8List densityPacket(int density, {int remain = 0}) =>
-      packet(cmdSetDensity, remain, <int>[density & 0xFF]);
+  static Uint8List densityPacket(int density, {int index = 0}) =>
+      packet(cmdSetDensity, index, <int>[density & 0xFF]);
 
   /// 纸张类型帧（payload 单字节，0 = 普通纸）。
-  static Uint8List paperTypePacket({int paperType = 0, int remain = 0}) =>
-      packet(cmdSetPaperType, remain, <int>[paperType & 0xFF]);
+  static Uint8List paperTypePacket({int paperType = 0, int index = 0}) =>
+      packet(cmdSetPaperType, index, <int>[paperType & 0xFF]);
 
   /// 走纸帧（payload 为 u16 LE 行数）。
-  static Uint8List feedLinePacket(int lines, {int remain = 0}) => packet(
+  static Uint8List feedLinePacket(int lines, {int index = 0}) => packet(
         cmdFeedLine,
-        remain,
+        index,
         <int>[lines & 0xFF, (lines >> 8) & 0xFF],
       );
 
@@ -99,12 +127,14 @@ class MmjProtocol {
     return out;
   }
 
-  /// 发图帧：整幅点阵一次下发（调用方负责按 2016 字节分片）。
-  static Uint8List imagePacket(Uint8List packed, {int remain = 0}) =>
-      packet(cmdPrintData, remain, packed);
+  /// 发图帧：整幅点阵一次下发（调用方负责按 [kChunkBytes] 分片）。
+  static Uint8List imagePacket(Uint8List packed, {int index = 0}) =>
+      packet(cmdPrintData, index, packed);
 
-  /// 按 1008 字节切片（固件单帧上限 1023，取 48 的整数倍 = 21 行）。
-  static List<Uint8List> chunk(Uint8List data, {int max = 1008}) {
+  /// 按 [kChunkBytes]（960 字节 = 20 行）切片，与官方 App 一致。
+  ///
+  /// 行数和打印机行缓冲对齐是硬要求：切 1008（21 行）会让每包跨行错位。
+  static List<Uint8List> chunk(Uint8List data, {int max = kChunkBytes}) {
     final List<Uint8List> out = <Uint8List>[];
     for (int i = 0; i < data.length; i += max) {
       final int end = (i + max < data.length) ? i + max : data.length;
@@ -170,8 +200,7 @@ class MmjProtocol {
 
   /// 测试图的完整帧序列（paperType → density → 图像分片 → 走纸）。
   ///
-  /// 注意 seq 的语义：它是**同一条指令内的分片序号**，每条指令都从 0 开始。
-  /// 早期版本误用全局递增序号，打印机对整串数据静默丢弃（2026-11-29 真机定位）。
+  /// 图像分片按官方语义带上**分包序号** `0..n-1`（第三字节），其余指令序号恒为 0。
   static List<Uint8List> testPrintPackets({
     int density = densityDeep,
     int feedLines = 300,
@@ -183,7 +212,7 @@ class MmjProtocol {
       densityPacket(density),
       feedLinePacket(50),
       for (int i = 0; i < chunks.length; i++)
-        imagePacket(chunks[i], remain: chunks.length - 1 - i),
+        imagePacket(chunks[i], index: i),
       feedLinePacket(feedLines),
     ];
   }
