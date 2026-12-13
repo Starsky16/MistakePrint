@@ -44,6 +44,15 @@
                 <data android:mimeType="image/*"/>
             </intent-filter>
         </activity>
+        <!-- 关掉 Impeller，回落到 Skia。
+             原因：本应用的核心是「离屏 RenderRepaintBoundary → toImage → readback」，
+             而 Impeller 的离屏 readback 在部分 GPU/驱动上会偶发返回全黑缓冲（表现
+             就是整张或成片黑块，几次里一次；`flutter test` 走软件渲染所以永远复现
+             不出来）。Skia 的同一路径稳定得多，而本项目没有实时动画需求，Impeller
+             带来的帧率收益在这里没有意义。 -->
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableImpeller"
+            android:value="false" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

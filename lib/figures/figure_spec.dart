@@ -46,8 +46,10 @@ sealed class FigureSpec {
 ///
 /// 库里只存表达式与值域，换机型或改显示宽都按新宽度重画，不会糊。
 ///
-/// ⚠️ 实验性：真机 release 构建下偶发整条黑块（本地测试稳定复现不出来），
-/// 定位方向已排除画笔尺寸、裁剪与 TextPainter 释放。界面层会标注这一点。
+/// 曾经在真机 release 下偶发整条黑块，一度被判定为画笔实现的问题（试过画布尺寸、
+/// 裁剪、TextPainter 释放三个方向都没治好）。真实根因与画法无关：Impeller 的离屏
+/// readback 会偶发返回全黑缓冲，位图图源同样中招；`AndroidManifest.xml` 里关掉
+/// Impeller 回落 Skia 后，同一内容连测 6 次黑点率完全一致。
 class FunctionSpec extends FigureSpec {
   const FunctionSpec(this.figure);
 

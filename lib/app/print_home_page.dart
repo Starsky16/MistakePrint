@@ -185,7 +185,7 @@ class _PrintHomePageState extends State<PrintHomePage> {
                   child: _SecondaryCard(
                     icon: Icons.show_chart,
                     title: '函数图像',
-                    subtitle: '实验性',
+                    subtitle: '表达式现画',
                     onTap: _addFunctionFigure,
                   ),
                 ),
