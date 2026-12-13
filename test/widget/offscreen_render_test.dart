@@ -433,9 +433,41 @@ void main() {
     }
     expect(dark, greaterThan(5000));
   });
+
+  testWidgets('SVG 题图走完整出图管线', (WidgetTester tester) async {
+    const String svg = '''
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200">
+  <polygon points="30,170 270,170 150,30" fill="none" stroke="black" stroke-width="2"/>
+  <text x="20" y="190" font-size="18">A</text>
+  <text x="275" y="190" font-size="18">B</text>
+  <text x="145" y="22" font-size="18">C</text>
+</svg>
+''';
+
+    final Map<String, FigureEntry> figures = <String, FigureEntry>{
+      'fig1': FigureEntry(
+        id: 'fig1',
+        name: '三角形',
+        spec: const SvgSpec(source: svg, width: 300, height: 200),
+      ),
+    };
+
+    final RawCapture shot = await renderCapture(
+      tester,
+      renderDocument('看图：\n[[fig1]]\n求这个三角形的周长。', kPaperangP1Default, figures: figures),
+    );
+
+    int dark = 0;
+    for (int i = 0; i < shot.rgba.length; i += 4) {
+      if (shot.rgba[i] < 128) dark++;
+    }
+    // 图形 + 正文都在，墨量必须远超空白页。
+    expect(dark, greaterThan(800));
+  });
 }
 
 /// 造一张纯色 PNG。
+
 Uint8List solidPng(int v, {required int width, required int height}) {
   final img.Image canvas = img.Image(width: width, height: height);
   for (int y = 0; y < height; y++) {

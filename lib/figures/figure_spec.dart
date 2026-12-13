@@ -28,6 +28,14 @@ sealed class FigureSpec {
     switch ('$kind') {
       case FunctionSpec.kindName:
         return FunctionSpec(FunctionFigure.fromJson(json));
+      case SvgSpec.kindName:
+        final Object? source = json['source'];
+        if (source is! String || source.trim().isEmpty) return null;
+        return SvgSpec(
+          source: source,
+          width: _readInt(json['width'], 0),
+          height: _readInt(json['height'], 0),
+        );
       case RasterSpec.kindName:
         final Object? file = json['file'];
         if (file is! String || file.isEmpty) return null;
@@ -93,6 +101,86 @@ class RasterSpec extends FigureSpec {
     'width': width,
     'height': height,
   };
+}
+
+/// 矢量图：AI 生成（或手写）的 SVG 源码。
+///
+/// 覆盖平面几何、立体几何、电路图这类「用表达式描述不了、又不想拍照」的题图。
+/// 之所以选 SVG 而不是自研 DSL：AI 写得最熟、一个格式覆盖所有学科、矢量缩放不糊。
+///
+/// ⚠️ 唯一的硬要求是**文字必须带 `font-family`**：`flutter_svg` 不会自动继承
+/// Flutter 的字体，不指定就会画成方块（实测）。所以入口处会统一兜一层
+/// [ensureSvgFontFamily]，把漏写的 `<text>` 补上。
+class SvgSpec extends FigureSpec {
+  const SvgSpec({
+    required this.source,
+    required this.width,
+    required this.height,
+  });
+
+  static const String kindName = 'svg';
+
+  /// 完整 SVG 源码（含 `<svg>` 根元素）。
+  final String source;
+
+  /// viewBox 的宽高，用来在排版时算纵横比；0 表示没解析出来（按 4:3 兜底）。
+  final int width;
+  final int height;
+
+  @override
+  String get kind => kindName;
+
+  @override
+  Map<String, Object?> toJson() => <String, Object?>{
+    'source': source,
+    'width': width,
+    'height': height,
+  };
+}
+
+/// 给所有没写 `font-family` 的 `<text>` 补上字体族。
+///
+/// 为什么必须做：`flutter_svg` 渲染 `<text>` 时不会继承 Flutter 的主题字体，
+/// 缺省会落到一个不存在的族上，结果是整段文字变成方块（实测几何题的 A/B/C
+/// 全变豆腐块）。显式指定已打包的字体名就正常了。
+String ensureSvgFontFamily(String source, {String family = 'NotoSansSC'}) {
+  return source.replaceAllMapped(
+    RegExp(r'<text\b([^>]*)>', caseSensitive: false),
+    (Match match) {
+      final String attrs = match.group(1) ?? '';
+      if (RegExp(r'font-family\s*=', caseSensitive: false).hasMatch(attrs)) {
+        return match.group(0)!;
+      }
+      return '<text$attrs font-family="$family">';
+    },
+  );
+}
+
+/// 从 SVG 源码里读 viewBox 的宽高；读不出来返回 (0, 0)。
+(int, int) svgViewBoxSize(String source) {
+  final RegExpMatch? box = RegExp(
+    r'viewBox\s*=\s*[\x22\x27]\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)',
+    caseSensitive: false,
+  ).firstMatch(source);
+  if (box != null) {
+    return (
+      double.tryParse(box.group(1)!)?.round() ?? 0,
+      double.tryParse(box.group(2)!)?.round() ?? 0,
+    );
+  }
+  // 没有 viewBox 就退回 width/height 属性。
+  final RegExpMatch? w = RegExp(
+    r'\bwidth\s*=\s*[\x22\x27]([\d.]+)',
+    caseSensitive: false,
+  ).firstMatch(source);
+  final RegExpMatch? h = RegExp(
+    r'\bheight\s*=\s*[\x22\x27]([\d.]+)',
+    caseSensitive: false,
+  ).firstMatch(source);
+  return (
+    double.tryParse(w?.group(1) ?? '')?.round() ?? 0,
+    double.tryParse(h?.group(1) ?? '')?.round() ?? 0,
+  );
 }
 
 int _readInt(Object? value, int fallback) {

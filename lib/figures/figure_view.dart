@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import 'figure_spec.dart';
 import 'figure_store.dart';
@@ -28,6 +29,7 @@ Widget buildFigureView({
       figure: figure,
       width: width,
     ),
+    final SvgSpec spec => SvgFigureView(spec: spec, width: width),
     final RasterSpec spec => RasterFigureView(
       // 这里拿到 null 说明像素文件没了：仍画占位，而不是留一块空白。
       image: rasterImage,
@@ -58,6 +60,45 @@ class FigurePlaceholder extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// 矢量图图块：把 AI 生成的 SVG 按目标宽等比画出来。
+///
+/// 覆盖平面几何、立体几何、电路图这类题图。三个要点：
+/// 1. 渲染前统一补 `font-family`，否则中文标注会变方块（见 [ensureSvgFontFamily]）；
+/// 2. 自带白底：离屏树默认透明，不铺白会整块被判成黑；
+/// 3. 用 `SvgPicture` 而不是自己解析路径：离屏管线的 `_preloadVectorGraphics`
+///    会遍历树上所有 `SvgPicture` 把资源提前加载落地，首帧才不会画成空白。
+class SvgFigureView extends StatelessWidget {
+  const SvgFigureView({super.key, required this.spec, required this.width});
+
+  final SvgSpec spec;
+
+  /// 显示宽（打印点）。
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    // 没有 viewBox 时按 4:3 兜底，总比压成一条线强。
+    final double ratio = (spec.width > 0 && spec.height > 0)
+        ? spec.height / spec.width
+        : 0.75;
+    final double height = clampFigureHeight(
+      width: width,
+      rawHeight: width * ratio,
+    );
+    return SizedBox(
+      width: width,
+      height: height,
+      child: ColoredBox(
+        color: const Color(0xFFFFFFFF),
+        child: SvgPicture.string(
+          ensureSvgFontFamily(spec.source),
+          fit: BoxFit.contain,
+        ),
+      ),
+    );
+  }
 }
 
 /// 位图图块：把已解码的黑白图按目标宽等比画出来。

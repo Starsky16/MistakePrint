@@ -5,11 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../figures/figure_import_service.dart';
+import '../figures/figure_spec.dart';
 import '../figures/figure_store.dart';
 import '../profiles/paper_profile.dart';
 import '../share/media_picker.dart';
 import '../state/profile_controller.dart';
 import 'figure_dialog.dart';
+import 'svg_dialog.dart';
 
 /// 题图库 tab：管理「能插进正文的图」。
 ///
@@ -124,6 +126,17 @@ class _FigureLibraryTabState extends State<FigureLibraryTab> {
     await _refresh();
   }
 
+  /// 粘贴 AI 生成的 SVG 几何图入库。
+  Future<void> _addSvg() async {
+    if (_busy) return;
+    final FigureStore store = await _figureStore();
+    if (!mounted) return;
+    final String? id = await showSvgFigureDialog(context, store: store);
+    if (id == null || !mounted) return;
+    _toast('已加进题图库 $id，写题时用 [[$id]] 引用');
+    await _refresh();
+  }
+
   Future<void> _delete(FigureEntry entry) async {
     final bool? ok = await showDialog<bool>(
       context: context,
@@ -158,22 +171,25 @@ class _FigureLibraryTabState extends State<FigureLibraryTab> {
       children: <Widget>[
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: Row(
+          // 用 Wrap 而不是 Row：三个按钮在窄屏上会自动折行，不必压字号。
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: <Widget>[
-              Expanded(
-                child: FilledButton.tonalIcon(
-                  onPressed: _busy ? null : _addFromGallery,
-                  icon: const Icon(Icons.photo_library_outlined),
-                  label: const Text('从相册加图'),
-                ),
+              FilledButton.tonalIcon(
+                onPressed: _busy ? null : _addFromGallery,
+                icon: const Icon(Icons.photo_library_outlined),
+                label: const Text('从相册加图'),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: FilledButton.tonalIcon(
-                  onPressed: _busy ? null : _addFunction,
-                  icon: const Icon(Icons.show_chart),
-                  label: const Text('函数图像'),
-                ),
+              FilledButton.tonalIcon(
+                onPressed: _busy ? null : _addSvg,
+                icon: const Icon(Icons.polyline),
+                label: const Text('粘贴 SVG'),
+              ),
+              FilledButton.tonalIcon(
+                onPressed: _busy ? null : _addFunction,
+                icon: const Icon(Icons.show_chart),
+                label: const Text('函数图像'),
               ),
             ],
           ),
@@ -193,11 +209,13 @@ class _FigureLibraryTabState extends State<FigureLibraryTab> {
       itemCount: _entries.length,
       itemBuilder: (BuildContext context, int index) {
         final FigureEntry entry = _entries[index];
-        final bool isRaster = entry.raster != null;
+        final IconData icon = switch (entry.spec) {
+          RasterSpec() => Icons.image_outlined,
+          SvgSpec() => Icons.polyline,
+          FunctionSpec() => Icons.show_chart,
+        };
         return ListTile(
-          leading: Icon(
-            isRaster ? Icons.image_outlined : Icons.show_chart,
-          ),
+          leading: Icon(icon),
           title: Text(entry.name),
           subtitle: Text('${entry.reference}  ·  点击复制引用'),
           trailing: IconButton(
