@@ -34,7 +34,7 @@ val hasReleaseKeystore = releaseStorePath != null && File(releaseStorePath).exis
 
 android {
     namespace = "com.starksky16.mistake_print"
-    compileSdk = 36
+    compileSdk = 37
     ndkVersion = "28.2.13676358"
 
     compileOptions {
