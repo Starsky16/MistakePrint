@@ -365,7 +365,7 @@ private class Protector(private val input: String) {
  * 换成 `· ` 而不是缩进：热敏纸上省宽度，且 `·` 在版式层被当成正文分隔符，
  * 不会被工序 3 误包进公式。
  */
-private val listMarker = Regex("""^(\s*)[-*+]\s+""", setOf(RegexOption.UNICODE_CHARACTER_CLASS))
+private val listMarker = Regex("""^([\s\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*)[-*+][\s\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]+""")
 
 private fun cleanLine(line: String, counters: Counters): String {
     var s = line.replaceFirst(listMarker) { match -> "${match.groupValues[1]}· " }

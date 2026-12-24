@@ -43,7 +43,8 @@ fun MistakePrintApp(activity: MainActivity) {
         when (val current = screen) {
             Screen.Input -> InputPage(
                 controller = controller,
-                prefsStore = AppPrefsStore(java.io.File(activity.filesDir, "prefs.json")),
+                prefsStore = AppPrefsStore { java.io.File(activity.filesDir, "prefs.json") },
+                assets = activity.assets,
                 onNavigateSettings = { screen = Screen.Settings },
                 onImageReady = { image, notices ->
                     pendingImage = image

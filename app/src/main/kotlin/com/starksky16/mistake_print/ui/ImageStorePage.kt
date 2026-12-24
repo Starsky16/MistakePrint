@@ -17,6 +17,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +34,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.starksky16.mistake_print.native.GalleryStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** 输出图片页：列出本应用写入相册的图片，支持单张删除与全部清空。 */
@@ -44,6 +47,7 @@ fun ImageStorePage(
     var error by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<Map<String, Any?>?>(null) }
     var showClearAll by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     suspend fun refresh() {
         try {
@@ -133,7 +137,7 @@ fun ImageStorePage(
                     val uri = item["uri"]?.toString()
                     pendingDelete = null
                     if (uri != null) {
-                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                        scope.launch {
                             try {
                                 withContext(Dispatchers.IO) { galleryStore.deleteImage(uri) }
                                 refresh()
@@ -156,7 +160,7 @@ fun ImageStorePage(
             confirmButton = {
                 TextButton(onClick = {
                     showClearAll = false
-                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                    scope.launch {
                         try {
                             withContext(Dispatchers.IO) { galleryStore.deleteAllImages() }
                             refresh()

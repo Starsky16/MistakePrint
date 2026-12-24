@@ -17,6 +17,9 @@ import java.nio.ByteOrder
 //
 // 测试环境与构建期脚本都可直接调用，不依赖 Flutter。
 
+/** 字体解析失败（Dart 版 FormatException 的 Kotlin 对应）。 */
+class FormatException(message: String) : IllegalArgumentException(message)
+
 /** 一张字体的 cmap 解析结果：码位 → 字形索引。
  *
  * 只保留能映射到**非 0** 字形（.notdef）的码位；其余视为缺失。

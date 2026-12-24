@@ -53,8 +53,8 @@ object DocumentLayout {
         assets: AssetManager,
     ): Result {
         val width = profile.printableDotsWidth.toFloat()
-        val bodyPaint = bodyPaint(assets, profile.bodyFontPx)
-        val lineHeight = profile.bodyFontPx * profile.lineHeight
+        val bodyPaint = bodyPaint(assets, profile.bodyFontPx.toFloat())
+        val lineHeight = (profile.bodyFontPx * profile.lineHeight).toFloat()
         val gap = (profile.bodyFontPx * 0.5).roundToInt().toFloat()
         val warnings = mutableListOf<String>()
         val runs = mutableListOf<Run>()
@@ -97,14 +97,14 @@ object DocumentLayout {
                             if (count <= 0) {
                                 // 单个字形比整行还宽：强制放一个字符，避免死循环。
                                 val chunk = line.substring(pos, pos + 1)
-                                lineRuns.add(Run(text = chunk, x = x, y = y, fontSizePx = profile.bodyFontPx))
+                                lineRuns.add(Run(text = chunk, x = x, y = y, fontSizePx = profile.bodyFontPx.toFloat()))
                                 x += bodyPaint.measureText(chunk)
                                 newLine()
                                 pos++
                                 continue
                             }
                             val chunk = line.substring(pos, pos + count)
-                            lineRuns.add(Run(text = chunk, x = x, y = y, fontSizePx = profile.bodyFontPx))
+                            lineRuns.add(Run(text = chunk, x = x, y = y, fontSizePx = profile.bodyFontPx.toFloat()))
                             x += bodyPaint.measureText(chunk)
                             pos += count
                             if (pos < line.length) newLine()
@@ -113,7 +113,7 @@ object DocumentLayout {
                 } else {
                     val displayMode = token.kind == TokenKind.blockMath
                     if (displayMode && lineRuns.isNotEmpty()) newLine()
-                    val fontSize = profile.mathFontPx
+                    val fontSize = profile.mathFontPx.toFloat()
                     val plan = MathBreak.plan(
                         latex = token.value,
                         maxWidthPx = width,

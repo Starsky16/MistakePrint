@@ -117,6 +117,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui-tooling-preview")
     // MIT，minSdk 21，AAR 含 KaTeX 字体且 16 KB 页对齐已核实。
     implementation("io.github.erweixin:ratex-android:0.1.16")

@@ -25,6 +25,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,11 +76,11 @@ fun DeveloperSettingsPage(
             )
 
             DevHeader("版式")
-            DevSlider("最小可读字号", profile.minFontPx, 10f..30f, "点") {
-                scope.launch { controller.update(profile.copy(minFontPx = it)) }
+            DevSlider("最小可读字号", profile.minFontPx.toFloat(), 10f..30f, "点") {
+                scope.launch { controller.update(profile.copy(minFontPx = it.toDouble())) }
             }
-            DevSlider("公式字号", profile.mathFontPx, 18f..48f, "点") {
-                scope.launch { controller.update(profile.copy(mathFontPx = it)) }
+            DevSlider("公式字号", profile.mathFontPx.toFloat(), 18f..48f, "点") {
+                scope.launch { controller.update(profile.copy(mathFontPx = it.toDouble())) }
             }
             DevSlider("行高倍数", profile.lineHeight.toFloat(), 1.0f..2.0f, "×") {
                 scope.launch { controller.update(profile.copy(lineHeight = it.toDouble())) }

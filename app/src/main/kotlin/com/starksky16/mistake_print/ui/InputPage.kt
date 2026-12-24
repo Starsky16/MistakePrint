@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import android.content.res.AssetManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,6 +60,7 @@ const val SAMPLE_TEXT =
 fun InputPage(
     controller: ProfileController,
     prefsStore: AppPrefsStore,
+    assets: AssetManager,
     onNavigateSettings: () -> Unit,
     onImageReady: (PrintImage, List<String>) -> Unit,
 ) {
@@ -96,7 +98,7 @@ fun InputPage(
         stage = "准备"
         try {
             val image = withContext(Dispatchers.Default) {
-                val renderer = OffscreenRenderer(controller.assets)
+                val renderer = OffscreenRenderer(assets)
                 renderer.render(prepared.text, profile) { p ->
                     progress = p.progress
                     stage = p.stage
