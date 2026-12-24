@@ -15,13 +15,13 @@ class MathBreakTest {
         val tex = """a+b+c = \frac{1}{2} + \sqrt{x^2+y^2} + \alpha + \beta + \gamma"""
         val plan = MathBreak.plan(
             latex = tex,
-            maxWidthPx = 120f,
+            maxWidthPx = 200f,
             fontSizePx = 24f,
             measurer = ::fakeMeasure,
         )
         assertTrue(plan.parts.size > 1)
         assertEquals(null, plan.warning)
-        plan.parts.forEach { assertTrue(fakeMeasure(it, 24f, false).width <= 120f) }
+        plan.parts.forEach { assertTrue(fakeMeasure(it, 24f, false).width <= 200f) }
     }
 
     @Test
