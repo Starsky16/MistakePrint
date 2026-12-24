@@ -8,7 +8,6 @@ import com.starksky16.mistake_print.profiles.applyThinLinePreset
 import com.starksky16.mistake_print.profiles.kPaperangP1Default
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -76,7 +75,7 @@ class ProfileControllerTest {
         val aggressive = applyThinLinePreset(kPaperangP1Default, ThinLinePreset.AGGRESSIVE)
         controller.setThinLinePreset(ThinLinePreset.AGGRESSIVE)
         assertEquals(aggressive, controller.profile)
-        assertNull(controller.thinLinePreset)
+        assertEquals(ThinLinePreset.AGGRESSIVE, controller.thinLinePreset)
 
         controller.resetToDefault()
         assertEquals(kPaperangP1Default, controller.profile)

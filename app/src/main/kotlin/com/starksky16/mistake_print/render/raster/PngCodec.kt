@@ -27,11 +27,15 @@ fun encodeBitmap(
 ): ByteArray {
     val h = black.size
     val w = black.first().size
-    // 与 Dart 版一致：先按 0/255 建灰度矩阵，再取 uint1 的最高位（0→白=1，255→黑=0）。
-    val raw = ByteArray(h * w)
+    // PNG 1-bit 灰度规范：bit=0 为黑、bit=1 为白；每行按 MSB 在前打包成 ceil(w/8) 字节。
+    val rowBytes = (w + 7) / 8
+    val raw = ByteArray(h * rowBytes)
     for (y in 0 until h) {
         for (x in 0 until w) {
-            raw[y * w + x] = if (black[y][x]) 0 else 255.toByte()
+            if (!black[y][x]) {
+                val idx = y * rowBytes + x / 8
+                raw[idx] = (raw[idx].toInt() or (0x80 ushr (x % 8))).toByte()
+            }
         }
     }
     val dark = countDark(black)

@@ -22,16 +22,21 @@ import java.nio.charset.StandardCharsets
 // 边界：语料原文永不入库（在仓库外 `d:\code\temp\mistake-corpus\`），目录不存在时
 // 语料那条自动跳过；但**教材符号清单**与解析器自检是仓库内固定输入，CI 里永远跑。
 
-/** 内置正文/符号字体（与 app/src/main/assets/fonts/ 的捆绑文件一致）。 */
-const val kNotoSansScPath = "app/src/main/assets/fonts/NotoSansSC-VariableFont_wght.ttf"
+/** 内置正文/符号字体（与 app/src/main/assets/fonts/ 的捆绑文件一致）。
+ *
+ * Gradle 单测的工作目录可能是仓库根或 `app/` 模块目录，这里按候选路径探测，
+ * 保证两种工作目录下都能找到字体文件。 */
+private fun locateFixture(relativeToRepoRoot: String): String =
+    listOf(relativeToRepoRoot, "../$relativeToRepoRoot", "app/$relativeToRepoRoot", "../../$relativeToRepoRoot")
+        .firstOrNull { java.io.File(it).exists() } ?: relativeToRepoRoot
+
+val kNotoSansScPath: String get() = locateFixture("app/src/main/assets/fonts/NotoSansSC-VariableFont_wght.ttf")
 
 /** 内置数学兜底字体。 */
-const val kStixTwoMathPath = "app/src/main/assets/fonts/STIXTwoMath-Regular.ttf"
+val kStixTwoMathPath: String get() = locateFixture("app/src/main/assets/fonts/STIXTwoMath-Regular.ttf")
 
-val kBundledFonts: List<String> = listOf(
-    kNotoSansScPath,
-    kStixTwoMathPath,
-)
+val kBundledFonts: List<String>
+    get() = listOf(kNotoSansScPath, kStixTwoMathPath)
 
 /** 计划 §6.4「图 D：Unicode 覆盖表」点名的教材符号清单，逐组列出。
  *

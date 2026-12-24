@@ -72,8 +72,16 @@ object MathBreak {
         if (cut < 0) return listOf(latex)
 
         // 保留切点字符在右段开头（关系符属于右侧表达式），避免丢符号。
-        val left = latex.substring(0, cut).trim()
-        val right = latex.substring(cut).trim()
+        // 段首就是关系符（如 "= \frac{1}{2}"）时，切成 "=" 与其余部分，避免整段退化为缩放。
+        val left: String
+        val right: String
+        if (cut == 0 && latex.isNotEmpty() && latex[0] in breakChars) {
+            left = latex.substring(0, 1)
+            right = latex.substring(1).trim()
+        } else {
+            left = latex.substring(0, cut).trim()
+            right = latex.substring(cut).trim()
+        }
         if (left.isEmpty() || right.isEmpty()) return listOf(latex)
 
         val leftSafe = isBalanced(left)
@@ -113,6 +121,7 @@ object MathBreak {
             }
             i++
         }
+        if (candidates.isEmpty()) return -1
         if (candidates.isEmpty()) return -1
         val mid = tex.length / 2
         return candidates.minByOrNull { kotlin.math.abs(it - mid) } ?: -1
