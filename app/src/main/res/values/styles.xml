@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MistakePrint" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#FF2E6B4F</item>
+        <item name="android:windowBackground">#FFFFFFFF</item>
+    </style>
+</resources>

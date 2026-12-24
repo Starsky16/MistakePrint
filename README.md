@@ -4,7 +4,7 @@
 
 - 面向场景：作业帮等 App 的错题打印，题干里混有中文、数学公式与教材符号。
 - 内置机型：**喵喵机 P1**（203 dpi / 384 点，已实机验证）、**喵喵机 P2 / P2S**（300 dpi / 576 点，按 dpi 比例推导、未经实机验证）。设置页可切换机型；更多机型见下文「机型适配」。
-- 平台：Android 手机端，Flutter + Material Design 3。
+- 平台：Android 手机端，Kotlin + Jetpack Compose Material 3（`dev-kotlin` 分支；`main` 仍为 Flutter 版）。
 
 ## 非目标（明确不做，避免范围漂移）
 
@@ -76,12 +76,15 @@
 
 ## 构建与检查
 
+`dev-kotlin` 分支（纯 Kotlin + Compose）：
+
 ```bash
-flutter pub get
-flutter analyze
-flutter test
-flutter build apk --debug
+./gradlew :app:testDebugUnitTest
+./gradlew :app:assembleDebug
+DEV_BUILD=true ./gradlew :app:assembleRelease
 ```
+
+`main` 分支（Flutter 版，冻结）：`flutter pub get` / `flutter analyze` / `flutter test` / `flutter build apk --debug`。
 
 release 签名从 `android/key.properties` 引用（不入库、不含口令，指向仓库外的 keystore）；
 构建后用 `apksigner verify --print-certs` 确认签名 DN 是 `CN=MistakePrint`，回落成
@@ -91,8 +94,10 @@ release 签名从 `android/key.properties` 引用（不入库、不含口令，�
 
 | 资源 | 用途 | 许可证 |
 |---|---|---|
-| [flutter_math_fork](https://pub.dev/packages/flutter_math_fork) 0.7.4 | 公式排版（自带 KaTeX 字体） | Apache-2.0 |
-| [image](https://pub.dev/packages/image) 4.9.1 | 二值化与 1-bit PNG 编码 | MIT |
+| [RaTeX](https://github.com/erweixin/RaTeX) 0.1.16（仅 `dev-kotlin`） | Kotlin/Canvas 原生公式排版（自带 KaTeX 字体） | MIT |
+| [Jetpack Compose](https://developer.android.com/compose)（仅 `dev-kotlin`） | 声明式 UI | Apache-2.0 |
+| [flutter_math_fork](https://pub.dev/packages/flutter_math_fork) 0.7.4（仅 `main`） | 公式排版（自带 KaTeX 字体） | Apache-2.0 |
+| [image](https://pub.dev/packages/image) 4.9.1（仅 `main`） | 二值化与 1-bit PNG 编码 | MIT |
 | [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc) | 正文中文 | OFL-1.1 |
 | [STIX Two Math](https://github.com/google/fonts/tree/main/ofl/stixtwomath) | 数学符号兜底 | OFL-1.1 |
 
