@@ -40,7 +40,7 @@ class AppPrefsTest {
     }
 
     @Test
-    fun `存档读写往返一致 文件名为 prefs.json`() {
+    fun `存档读写往返一致 文件名为 prefs_json`() {
         val store = AppPrefsStore { temp.root }
         assertEquals(File(temp.root, "prefs.json"), store.file())
         assertFalse(store.file().exists())

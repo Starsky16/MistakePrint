@@ -55,7 +55,7 @@ class ProfileControllerTest {
             File(temp.root, AppPrefsStore.kFileName),
         )
         val events = mutableListOf<String>()
-        val listener = { events.add("通知") }
+        val listener: () -> Unit = { events.add("通知") }
         controller.addListener(listener)
         controller.update(kPaperangP1Default.copyWith(dpi = 300))
 

@@ -76,7 +76,7 @@ private fun decodeRawRows(png: ByteArray): List<ByteArray> {
     val rows = mutableListOf<ByteArray>()
     for (y in 0 until height) {
         val start = y * (rowBytes + 1)
-        assertEquals(0, inflated[start].toInt() and 0xFF, "PNG 滤波必须是 none")
+        assertEquals("PNG 滤波必须是 none", 0, inflated[start].toInt() and 0xFF)
         rows.add(inflated.copyOfRange(start + 1, start + 1 + rowBytes))
     }
     return rows

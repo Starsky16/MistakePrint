@@ -28,7 +28,7 @@ class EnhanceTest {
     @Test
     fun `线性拉伸到 0 到 248`() {
         val out = enhanceLuminance(lum(listOf(10, 20, 30, 40)), 4, 1, normalizeMinMax = true)
-        assertContentEquals(listOf(0, 83, 165, 248), out.toUnsignedList())
+        assertEquals(listOf(0, 83, 165, 248), out.toUnsignedList())
     }
 
     @Test

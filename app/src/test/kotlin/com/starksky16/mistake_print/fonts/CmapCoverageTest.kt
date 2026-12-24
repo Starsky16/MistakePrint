@@ -93,8 +93,8 @@ class CmapCoverageTest {
         // idRangeOffset 路径不会被真实字体覆盖；这里用一张手工构造的 format 4
         // 字体把该路径钉死（含 start != 0 的 rangeOffset 段）。
         val cmap = parseFontCmapFromBytes(fakeFontWithFormat4())
-        assertEquals(5, cmap.glyphIds[0x0040], "'@' 应映射到 glyph 5")
-        assertEquals(7, cmap.glyphIds[0x0041], "'A' 应映射到 glyph 7")
+        assertEquals("'@' 应映射到 glyph 5", 5, cmap.glyphIds[0x0040])
+        assertEquals("'A' 应映射到 glyph 7", 7, cmap.glyphIds[0x0041])
         assertFalse("'B' 不在任何段里，必须判为缺失", cmap.glyphIds.containsKey(0x0042))
     }
 
@@ -116,7 +116,7 @@ class CmapCoverageTest {
     }
 
     @Test
-    fun 计划点名的教材符号清单在内置字体里100%有字形() {
+    fun `计划点名的教材符号清单在内置字体里100%有字形`() {
         val allSymbols = kTextbookSymbols.values.joinToString("")
         val report = checkCoverage(fontPaths = kBundledFonts, text = allSymbols)
 
@@ -255,10 +255,10 @@ private fun fakeFontWithFormat4(): ByteArray {
     d.putShort(t + 10, 1) // entrySelector
     d.putShort(t + 12, 0) // rangeShift
     d.putShort(t + 14, 0x0041) // endCode[0]
-    d.putShort(t + 16, 0xFFFF) // endCode[1]
+    d.putShort(t + 16, 0xFFFF.toShort()) // endCode[1]
     d.putShort(t + 18, 0) // reservedPad
     d.putShort(t + 20, 0x0040) // startCode[0]
-    d.putShort(t + 22, 0xFFFF) // startCode[1]
+    d.putShort(t + 22, 0xFFFF.toShort()) // startCode[1]
     d.putShort(t + 24, 0) // idDelta[0]
     d.putShort(t + 26, 0) // idDelta[1]
     d.putShort(t + 28, 4) // idRangeOffset[0]：glyphIdArray 紧跟其后

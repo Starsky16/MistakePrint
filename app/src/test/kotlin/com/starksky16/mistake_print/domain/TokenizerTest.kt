@@ -44,7 +44,7 @@ class TokenizerTest {
 
     @Test
     fun `公式内不嵌套 公式内的定界符即结束`() {
-        val tokens = tokenize("$$a" + '$' + "b$$")
+        val tokens = tokenize("\$\$a" + '$' + "b\$\$")
         assertEquals(TokenKind.blockMath, tokens.single().kind)
         assertEquals("a" + '$' + "b", tokens.single().value)
     }
@@ -166,7 +166,7 @@ class TokenizerTest {
 
     @Test
     fun `多段混排顺序正确`() {
-        val tokens = tokenize("前 " + '$' + "a" + '$' + " 中 $$b$$ 后")
+        val tokens = tokenize("前 " + '$' + "a" + '$' + " 中 \$\$b\$\$ 后")
         assertEquals(
             listOf(
                 TokenKind.text,

@@ -36,10 +36,10 @@ class InputPreprocessTest {
 
     @Test
     fun `双美元与方括号定界符都不会被二次包裹`() {
-        val result = preprocess("""$$a+b$$ 与 \[c+d\]""", OutputMode.fullText)
+        val result = preprocess("""${'$'}${'$'}a+b${'$'}${'$'} 与 \[c+d\]""", OutputMode.fullText)
 
         assertEquals(2, result.report.protectedSpans)
-        assertEquals("""$$a+b$$ 与 \[c+d\]""", result.text)
+        assertEquals("""${'$'}${'$'}a+b${'$'}${'$'} 与 \[c+d\]""", result.text)
     }
 
     @Test
@@ -123,7 +123,7 @@ class InputPreprocessTest {
         )
 
         assertEquals(1, result.report.formulasSniffed)
-        assertEquals("""$$y = \tan\left(2x + \frac{\pi}{4}\right)$$""", result.text)
+        assertEquals("""${'$'}${'$'}y = \tan\left(2x + \frac{\pi}{4}\right)${'$'}${'$'}""", result.text)
     }
 
     @Test
@@ -134,7 +134,7 @@ class InputPreprocessTest {
         )
 
         assertEquals(1, result.report.formulasSniffed)
-        assertTrue(result.text.startsWith("""$$y = \tan\left(2x"""))
+        assertTrue(result.text.startsWith("""${'$'}${'$'}y = \tan\left(2x"""))
     }
 
     @Test
