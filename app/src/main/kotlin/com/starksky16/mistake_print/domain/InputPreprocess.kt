@@ -368,7 +368,7 @@ private class Protector(private val input: String) {
 private val listMarker = Regex("""^([\s\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*)[-*+][\s\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]+""")
 
 private fun cleanLine(line: String, counters: Counters): String {
-    var s = line.replaceFirst(listMarker) { match -> "${match.groupValues[1]}· " }
+    var s = listMarker.replaceFirst(line, "$1· ")
     // Markdown 粗体标记：热敏纸只有黑白，加粗既渲染不出也只会占宽度。
     s = s.replace("**", "").replace("__", "")
     s = stripEmoji(s, counters)
