@@ -2,8 +2,8 @@ import java.io.File
 import java.util.Properties
 
 plugins {
+    // AGP 9.0 起内置 Kotlin 支持，不再 apply org.jetbrains.kotlin.android。
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
