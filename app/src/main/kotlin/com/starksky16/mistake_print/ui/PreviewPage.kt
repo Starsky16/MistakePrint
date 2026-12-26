@@ -55,8 +55,10 @@ fun PreviewPage(
         val name = "mistake_" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) +
             "-${image.width}x${image.height}.png"
         try {
+            // requestPermissions 必须在主线程发起，不能包进 Dispatchers.IO；
+            // 只有写文件的真实 IO 才切后台。
+            galleryStore.ensureWritePermission(activity)
             val saved = withContext(Dispatchers.IO) {
-                galleryStore.ensureWritePermission(activity)
                 @Suppress("UNCHECKED_CAST")
                 galleryStore.save(name, image.png) as Map<String, Any?>
             }

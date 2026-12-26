@@ -13,6 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,8 +22,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.starksky16.mistake_print.MainActivity
+import com.starksky16.mistake_print.profiles.PaperProfile
 import com.starksky16.mistake_print.render.PrintImage
 import com.starksky16.mistake_print.state.AppPrefsStore
+import com.starksky16.mistake_print.state.ProfileController
 
 /** 应用显示名（首页标题与「关于」共用一处）。 */
 const val APP_NAME = "MistakePrint"
@@ -35,6 +39,9 @@ private val SeedGreen = Color(0xFF2E6B4F)
 @Composable
 fun MistakePrintApp(activity: MainActivity) {
     val controller = activity.profileController
+    // 启动时读一次存档（与 Flutter 版 main.dart 的 initState 对齐）；之后
+    // SettingsPage 不再重复 load，避免每次进设置都把手改的参数刷回存档值。
+    LaunchedEffect(Unit) { controller.load() }
     MaterialTheme(colorScheme = lightColorScheme(primary = SeedGreen)) {
         var screen by remember { mutableStateOf<Screen>(Screen.Input) }
         var pendingImage by remember { mutableStateOf<PrintImage?>(null) }
@@ -82,10 +89,29 @@ fun MistakePrintApp(activity: MainActivity) {
 
             Screen.ImageStore -> ImageStorePage(
                 galleryStore = activity.galleryStore,
+                activity = activity,
                 onBack = { screen = Screen.Settings },
             )
         }
     }
+}
+
+/**
+ * 订阅 [ProfileController] 的档案变化。
+ *
+ * Flutter 版用 `ProfileScope`（InheritedNotifier）触发整棵树下依赖页重建；
+ * Compose 版用「监听 → mutableStateOf」做同一件事，页面读这个返回值即可
+ * 在切换机型/改档位后立刻刷新，而不用额外引状态库。
+ */
+@Composable
+fun rememberProfile(controller: ProfileController): PaperProfile {
+    val state = remember(controller) { mutableStateOf(controller.profile) }
+    DisposableEffect(controller) {
+        val listener: () -> Unit = { state.value = controller.profile }
+        controller.addListener(listener)
+        onDispose { controller.removeListener(listener) }
+    }
+    return state.value
 }
 
 private sealed class Screen {

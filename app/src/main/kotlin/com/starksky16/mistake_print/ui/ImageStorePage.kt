@@ -1,6 +1,7 @@
 package com.starksky16.mistake_print.ui
 
 import android.graphics.BitmapFactory
+import android.app.Activity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +43,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun ImageStorePage(
     galleryStore: GalleryStore,
+    activity: Activity,
     onBack: () -> Unit,
 ) {
     var images by remember { mutableStateOf<List<Map<String, Any?>>>(emptyList()) }
@@ -51,6 +54,7 @@ fun ImageStorePage(
 
     suspend fun refresh() {
         try {
+            galleryStore.ensureReadPermission(activity)
             images = withContext(Dispatchers.IO) { galleryStore.listImages() }
             error = null
         } catch (e: Exception) {
@@ -94,19 +98,25 @@ fun ImageStorePage(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val bytes = remember(uri) {
-                                try {
-                                    galleryStore.readBytes(uri)
-                                } catch (_: Exception) {
-                                    null
+                            // 别在 composition 里同步读盘：缩略图走 produceState 在 IO 线程读，
+                            // 主线程只拿结果重建。
+                            val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+                                initialValue = null,
+                                key1 = uri,
+                            ) {
+                                value = withContext(Dispatchers.IO) {
+                                    try {
+                                        val bytes = galleryStore.readBytes(uri)
+                                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                                    } catch (_: Exception) {
+                                        null
+                                    }
                                 }
                             }
-                            val bitmap = remember(bytes) {
-                                bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
-                            }
-                            if (bitmap != null) {
+                            val currentBitmap = bitmap
+                            if (currentBitmap != null) {
                                 Image(
-                                    bitmap = bitmap,
+                                    bitmap = currentBitmap,
                                     contentDescription = name,
                                     modifier = Modifier.width(72.dp).height(72.dp),
                                     contentScale = ContentScale.Fit,

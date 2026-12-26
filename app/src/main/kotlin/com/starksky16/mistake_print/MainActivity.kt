@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import io.ratex.RaTeXFontLoader
 import com.starksky16.mistake_print.native.GalleryStore
 import com.starksky16.mistake_print.state.ProfileController
 import com.starksky16.mistake_print.ui.MistakePrintApp
@@ -36,6 +37,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // AAR 把 KaTeX 字体合并进 assets/fonts，需先加载；否则
+        // RaTeXFontLoader.getTypeface 在未加载时返回 null，公式整段画不出来
+        // （真机表现为「识别到 1 处公式」但出图全白）。
+        RaTeXFontLoader.loadFromAssets(this, "fonts")
         galleryStore = GalleryStore(this)
         profileController = ProfileController(
             File(filesDir, "profile.json"),
@@ -50,7 +55,7 @@ class MainActivity : ComponentActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_WRITE) {
+        if (requestCode == REQ_WRITE || requestCode == GalleryStore.REQ_READ) {
             galleryStore.onRequestPermissionsResult(requestCode, grantResults)
         }
     }

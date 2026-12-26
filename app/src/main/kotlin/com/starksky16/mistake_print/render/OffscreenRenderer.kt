@@ -5,12 +5,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import com.starksky16.mistake_print.profiles.PaperProfile
+import com.starksky16.mistake_print.render.raster.RawCapture
 import com.starksky16.mistake_print.render.raster.binarize
-import com.starksky16.mistake_print.render.raster.enhanceLuminance
-import com.starksky16.mistake_print.render.raster.luminanceOf
+import com.starksky16.mistake_print.render.raster.encodeBitmap
 import com.starksky16.mistake_print.render.raster.supersampleFactor
 import com.starksky16.mistake_print.render.raster.boxDownsampleRgba
-import kotlin.math.ceil
 
 /** 出图高度的硬上限（点），与 `lib/render/offscreen/offscreen_canvas.dart` 一致。 */
 const val MAX_OUTPUT_HEIGHT_DOTS = 12000
@@ -87,23 +86,12 @@ class OffscreenRenderer(private val assets: AssetManager) {
         require(raw.size == layout.widthDots * layout.heightDots * 4) {
             "降采样后尺寸与布局不一致"
         }
-        val lum = luminanceOf(
-            com.starksky16.mistake_print.render.raster.RawCapture(
-                raw,
-                layout.widthDots,
-                layout.heightDots,
-            )
-        )
-        val gray = enhanceLuminance(
-            lum,
-            layout.widthDots,
-            layout.heightDots,
-            normalizeMinMax = profile.enhanceMinMax,
-            brightClahe = profile.enhanceClahe,
-        )
+        // 二值化入参必须是 RGBA：binarize 内部会用 luminanceOf 按 rgba[i*4] 重新取亮度
+        // 并在同一入口做 min-max / CLAHE 增强（与 Dart 版一致）。此前这里先算灰度、
+        // 再把灰度数组当 RGBA 传进去，任何输入都会在 luminanceOf 里越界。
         val black = binarize(
-            com.starksky16.mistake_print.render.raster.RawCapture(
-                gray,
+            RawCapture(
+                raw,
                 layout.widthDots,
                 layout.heightDots,
             ),
@@ -111,10 +99,10 @@ class OffscreenRenderer(private val assets: AssetManager) {
             strictThreshold = profile.threshold,
             structureRunLength = profile.structureRunLength,
             promoteSubDotStrokes = profile.promoteSubDotStrokes,
-            enhanceMinMax = false,
-            enhanceClahe = false,
+            enhanceMinMax = profile.enhanceMinMax,
+            enhanceClahe = profile.enhanceClahe,
         )
-        val png = com.starksky16.mistake_print.render.raster.encodeBitmap(
+        val png = encodeBitmap(
             black,
             withPhys = profile.writePhys,
             dpi = profile.dpi,

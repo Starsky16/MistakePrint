@@ -51,9 +51,11 @@ class GalleryStore(private val context: Context) {
 
         /** 写入公共相册运行时权限的请求码，沿用旧版 101。 */
         const val REQ_WRITE = 101
+        /** 读相册列表运行时权限的请求码（仅 API 24–28 需要）。 */
+        const val REQ_READ = 102
     }
 
-    private var pendingPermission: Continuation<Boolean>? = null
+    private var pendingPermission: Pair<Int, Continuation<Boolean>>? = null
 
     // ===== 权限（仅 API 24–28 需要）=====
 
@@ -68,7 +70,7 @@ class GalleryStore(private val context: Context) {
             return true
         }
         return suspendCoroutine { cont ->
-            pendingPermission = cont
+            pendingPermission = REQ_WRITE to cont
             activity.requestPermissions(
                 arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
                 REQ_WRITE,
@@ -76,15 +78,35 @@ class GalleryStore(private val context: Context) {
         }
     }
 
+    /** 确保 API 24–28 具备读相册权限（输出图片管理页查 MediaStore 需要）；29+ 直接 true。 */
+    suspend fun ensureReadPermission(activity: Activity): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return true // 29+ 查本应用写入的媒体无需读权限
+        }
+        if (activity.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return true
+        }
+        return suspendCoroutine { cont ->
+            pendingPermission = REQ_READ to cont
+            activity.requestPermissions(
+                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE),
+                REQ_READ,
+            )
+        }
+    }
+
     /**
      * 供 MainActivity.onRequestPermissionsResult 恢复挂起的 [ensureWritePermission]。
-     * 返回 true 表示本次回调由本类消费（requestCode 为 [REQ_WRITE]）。
+     * 返回 true 表示本次回调由本类消费（requestCode 为 [REQ_WRITE] 或 [REQ_READ]）。
      */
     fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray): Boolean {
-        if (requestCode != REQ_WRITE) return false
+        val pending = pendingPermission ?: return false
+        if (requestCode != pending.first) return false
         val granted = grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED
-        pendingPermission?.resume(granted)
+        pending.second.resume(granted)
         pendingPermission = null
         return true
     }

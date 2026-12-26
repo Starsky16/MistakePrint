@@ -7,6 +7,7 @@ package com.starksky16.mistake_print.render.raster
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -211,5 +212,19 @@ class BinarizeTest {
 
         assertEquals(7, countDark(black))
         assertEquals(4, longestDarkRun(black))
+    }
+
+    @Test
+    fun `把灰度数组当 RGBA 传入时立刻报契约错误 而不是越界崩溃`() {
+        // 回归：dev-kotlin 曾把 luminanceOf 的灰度数组（w*h 字节）包成 RawCapture
+        // 传给 binarize，内部按 rgba[i*4] 取亮度，任何输入都抛
+        // ArrayIndexOutOfBoundsException（真机表现为出图直接报错，9216 字节越界）。
+        val w = 384
+        val h = 24
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            binarize(RawCapture(ByteArray(w * h), w, h))
+        }
+        assertTrue(error.message.orEmpty().contains("RGBA"))
+        assertTrue(error.message.orEmpty().contains("${w * h * 4}"))
     }
 }

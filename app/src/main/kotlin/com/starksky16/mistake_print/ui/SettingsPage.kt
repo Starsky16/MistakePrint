@@ -19,7 +19,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,14 +52,10 @@ fun SettingsPage(
     onOpenImageStore: () -> Unit,
     onOpenDeveloper: () -> Unit,
 ) {
-    val profile = controller.profile
+    val profile = rememberProfile(controller)
     var showModelDialog by remember { mutableStateOf(false) }
     var showAddModelDialog by remember { mutableStateOf(false) }
     var aboutTaps by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(Unit) {
-        controller.load()
-    }
 
     Scaffold(topBar = { AppBar("设置", onBack = onBack) }) { padding ->
         Column(

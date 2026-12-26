@@ -5,6 +5,10 @@
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
+    <!-- API 24–32 读相册列表（输出图片管理页）需要该权限；33+ 走 MediaStore 自有查询 -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
 
     <!-- 分享面板需要能查询接收 image/png 的应用（Android 11+ package visibility） -->
     <queries>

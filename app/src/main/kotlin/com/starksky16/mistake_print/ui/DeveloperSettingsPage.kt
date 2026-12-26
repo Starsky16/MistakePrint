@@ -44,7 +44,7 @@ fun DeveloperSettingsPage(
     controller: ProfileController,
     onBack: () -> Unit,
 ) {
-    val profile = controller.profile
+    val profile = rememberProfile(controller)
     val preset = detectThinLinePreset(profile)
     val scope = CoroutineScope(Dispatchers.Main)
 
@@ -82,7 +82,7 @@ fun DeveloperSettingsPage(
             DevSlider("公式字号", profile.mathFontPx.toFloat(), 18f..48f, "点") {
                 scope.launch { controller.update(profile.copy(mathFontPx = it.toDouble())) }
             }
-            DevSlider("行高倍数", profile.lineHeight.toFloat(), 1.0f..2.0f, "×") {
+            DevSlider("行高倍数", profile.lineHeight.toFloat(), 1.0f..2.0f, "×", decimals = 1) {
                 scope.launch { controller.update(profile.copy(lineHeight = it.toDouble())) }
             }
 
@@ -179,13 +179,16 @@ private fun DevSlider(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     unit: String,
+    decimals: Int = 0,
     onChange: (Float) -> Unit,
 ) {
     var current by remember(label) { mutableFloatStateOf(value) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, modifier = Modifier.weight(1f))
-            Text("${current.toInt()} $unit")
+            // 行高这类小数值不能截成整数（1.3 → “1 ×” 看着像坏了）。
+            val shown = if (decimals > 0) "%.${decimals}f".format(current) else current.toInt().toString()
+            Text("$shown $unit")
         }
         Slider(
             value = current.coerceIn(range),

@@ -58,6 +58,12 @@ fun binarize(
     enhanceMinMax: Boolean = false,
     enhanceClahe: Boolean = false,
 ): List<BooleanArray> {
+    // 入参契约：rgba 必须真的是 RGBA（长度 = 宽 × 高 × 4）。曾出现把灰度数组当 RGBA
+    // 传进来、在 luminanceOf 里越界崩掉的问题，这里先显式拦住并给出可读原因。
+    require(cap.rgba.size == cap.width * cap.height * 4) {
+        "binarize 需要 RGBA 输入：期望 ${cap.width * cap.height * 4} 字节，" +
+            "实际 ${cap.rgba.size} 字节（宽 ${cap.width} × 高 ${cap.height}）"
+    }
     val lum = luminanceOf(cap)
     val w = cap.width
     val h = cap.height

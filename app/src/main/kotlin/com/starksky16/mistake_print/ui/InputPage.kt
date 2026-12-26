@@ -78,7 +78,7 @@ fun InputPage(
 
     val trimmed = text.trim()
     val summary = if (trimmed.isEmpty()) "" else preprocess(trimmed, prefs.outputMode).report.summaryLine
-    val profile = controller.profile
+    val profile = rememberProfile(controller)
 
     suspend fun setMode(mode: OutputMode) {
         if (mode == prefs.outputMode) return
