@@ -3,6 +3,23 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// 开发期出图根目录：一律落在仓库外的 `temp/` 下，不入库。
+///
+/// 以前这里写死 Windows 绝对路径 `D:\code\temp`，在 Linux 上要么创建出带盘符的
+/// 垃圾目录、要么整个测试文件早退跳过——后者让「本机能验证的离线自检」白白失效。
+/// 改成按平台推：Windows 仍用 `D:\code\temp`，其余平台用仓库上两级的 `temp`。
+String devTempRoot([String name = '']) {
+  final String root;
+  if (Platform.isWindows) {
+    root = r'D:\code\temp';
+  } else {
+    // `flutter test` 的工作目录就是仓库根（`Platform.script` 指向临时目录，不可用），
+    // 仓库根的上一级就是 `temp`。
+    root = '${Directory.current.parent.path}${Platform.pathSeparator}temp';
+  }
+  return name.isEmpty ? root : '$root${Platform.pathSeparator}$name';
+}
+
 /// 把 PNG 写到 [dir] 下并打印 IHDR 关键字段，供开发期离线自检。
 void writePng(String dir, String name, Uint8List bytes) {
   final Directory outDir = Directory(dir)..createSync(recursive: true);

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'app/app_version.dart';
-import 'app/input_page.dart';
+import 'app/home_shell.dart';
 import 'state/profile_controller.dart';
 
 void main() {
@@ -51,7 +51,7 @@ class _MistakePrintAppState extends State<MistakePrintApp> {
             // Material Design 3 是当前 Flutter 版本的默认行为，显式列出以固定意图。
             useMaterial3: true,
           ),
-          home: const InputPage(),
+          home: const HomeShell(),
         ),
       );
 }

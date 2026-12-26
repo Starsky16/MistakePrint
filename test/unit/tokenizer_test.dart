@@ -155,4 +155,56 @@ void main() {
       );
     });
   });
+
+  group('分词：题图引用', () {
+    test('识别 [[fig1]] 为 figure token，value 不含方括号', () {
+      final List<Token> tokens = tokenize('如图 [[fig1]] 所示');
+      final Token figure =
+          tokens.firstWhere((Token t) => t.kind == TokenKind.figure);
+      expect(figure.value, 'fig1');
+      expect(
+        tokens.map((Token t) => t.kind),
+        <TokenKind>[TokenKind.text, TokenKind.figure, TokenKind.text],
+      );
+    });
+
+    test('题图不算公式（isMath 为 false）', () {
+      final Token figure =
+          tokenize('[[fig2]]').firstWhere((Token t) => t.kind == TokenKind.figure);
+      expect(figure.isMath, isFalse);
+    });
+
+    test('id 允许字母数字下划线连字符', () {
+      final Token figure = tokenize('[[fig-2_A]]')
+          .firstWhere((Token t) => t.kind == TokenKind.figure);
+      expect(figure.value, 'fig-2_A');
+    });
+
+    test('不像引用的方括号文本原样保留', () {
+      expect(tokenize('[[注意]]').single.kind, TokenKind.text);
+      expect(tokenize('[fig1]').single.kind, TokenKind.text);
+      expect(tokenize('[[fig1]').single.kind, TokenKind.text);
+    });
+
+    test('题图与公式混排互不干扰', () {
+      final List<Token> tokens = tokenize(r'由图 [[fig1]] 得 $x=1$');
+      expect(
+        tokens.map((Token t) => t.kind),
+        <TokenKind>[
+          TokenKind.text,
+          TokenKind.figure,
+          TokenKind.text,
+          TokenKind.inlineMath,
+        ],
+      );
+    });
+
+    test('两个相邻引用各成一个 token', () {
+      final List<Token> tokens = tokenize('[[fig1]][[fig2]]');
+      expect(
+        tokens.map((Token t) => t.value),
+        <String>['fig1', 'fig2'],
+      );
+    });
+  });
 }

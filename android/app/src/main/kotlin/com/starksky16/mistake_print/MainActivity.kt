@@ -1,6 +1,7 @@
 package com.starksky16.mistake_print
 
 import android.Manifest
+import android.app.Activity
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Intent
@@ -41,18 +42,98 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
 
     companion object {
         private const val CHANNEL = "mistake_print/gallery"
+        private const val CHANNEL_MMJ = "mistake_print/mmj"
+        private const val CHANNEL_MEDIA = "mistake_print/media"
+        private const val MAX_PICK_BYTES = 32L * 1024 * 1024
+        private const val REQ_PICK = 201
         private const val ALBUM_DIR = "Pictures/MistakePrint"
         private const val ALBUM_NAME = "MistakePrint"
         private const val REQ_WRITE = 101
+        private const val REQ_BT = 102
         private const val MIME_PNG = "image/png"
     }
 
     private var pendingPermission: MethodChannel.Result? = null
+    private var pendingBt: MethodChannel.Result? = null
+    private val mmjPrinter = MmjPrinter()
+
+    /** 选图进行中的调用方；同一时刻只允许一次。 */
+    private var pendingPick: MethodChannel.Result? = null
+
+    /** 别的 App 分享进来的图片；等 Dart 侧来取。 */
+    private var pendingSharedUri: Uri? = null
+
+    /** 选图通道引用，热启动时用来反向通知 Dart「有新的分享图到了」。 */
+    private var mediaChannel: MethodChannel? = null
+
+    /**
+     * 系统相册选图：走 `ACTION_OPEN_DOCUMENT`，不需要任何存储权限。
+     *
+     * 没有用 androidx 的 `PickVisualMedia`：本项目的 compileClasspath 里没有
+     * `androidx.activity`，`registerForActivityResult` 解析不到。自己发
+     * `ACTION_OPEN_DOCUMENT` + `onActivityResult` 是同样无权限、兼容到 API 19 的
+     * 做法，代价是 Android 13+ 也走系统文件选择器而不是照片选择器。
+     */
+    private fun launchPickImage(result: MethodChannel.Result) {
+        pendingPick = result
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_PICK)
+        } catch (e: Exception) {
+            pendingPick = null
+            result.error("pick_failed", e.message ?: "打不开相册", null)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_PICK) return
+        val result = pendingPick
+        pendingPick = null
+        if (result == null) return
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            // 用户取消：返回 null，不是错误。
+            result.success(null)
+            return
+        }
+        try {
+            val size = contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+            if (size > MAX_PICK_BYTES) {
+                result.error(
+                    "too_large",
+                    "这张图 ${size / 1024 / 1024} MB，超过 32 MB 上限",
+                    null,
+                )
+                return
+            }
+            result.success(contentResolver.openInputStream(uri)?.use { it.readBytes() })
+        } catch (e: Exception) {
+            result.error("pick_failed", e.message ?: "读取图片失败", null)
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler(this)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_MMJ)
+            .setMethodCallHandler { call, result -> handleMmj(call, result) }
+        mediaChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_MEDIA)
+        mediaChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "pickImage" -> handlePickImage(result)
+                "consumeSharedImage" -> handleConsumeSharedImage(result)
+                else -> result.notImplemented()
+            }
+        }
+        // 冷启动：启动意图本身就可能是「分享图片」。
+        captureSharedIntent(intent, notifyDart = false)
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -103,6 +184,160 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
         }
     }
 
+    /**
+     * 记下启动意图里带的分享图。
+     *
+     * 冷启动时 Dart 侧还没准备好，所以只存下来等它来取（[notifyDart] 为 false）；
+     * 热启动（singleTop + onNewIntent）时 Dart 已经在跑，递个消息过去让它来取。
+     */
+    private fun captureSharedIntent(intent: Intent?, notifyDart: Boolean) {
+        if (intent == null) return
+        if (intent.action != Intent.ACTION_SEND) return
+        @Suppress("DEPRECATION")
+        val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return
+        pendingSharedUri = uri
+        if (notifyDart) mediaChannel?.invokeMethod("sharedImageArrived", null)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureSharedIntent(intent, notifyDart = true)
+    }
+
+    /** Dart 侧来取走分享的图片；没有就返回 null。 */
+    private fun handleConsumeSharedImage(result: MethodChannel.Result) {
+        val uri = pendingSharedUri
+        pendingSharedUri = null
+        if (uri == null) {
+            result.success(null)
+            return
+        }
+        try {
+            val size = contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+            if (size > MAX_PICK_BYTES) {
+                result.error("too_large", "这张图 ${
+                    size / 1024 / 1024
+                } MB，超过 32 MB 上限", null)
+                return
+            }
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            result.success(bytes)
+        } catch (e: Exception) {
+            result.error("read_failed", e.message ?: "读取分享的图片失败", null)
+        }
+    }
+
+    /** 打开相册选一张图；用户取消返回 null。 */
+    private fun handlePickImage(result: MethodChannel.Result) {
+        if (pendingPick != null) {
+            result.error("busy", "上一次选图还没结束", null)
+            return
+        }
+        launchPickImage(result)
+    }
+
+    override fun onDestroy() {
+        // 选图中途 Activity 被销毁（旋转、被系统回收）时要先把 Result 结掉，
+        // 否则 Dart 侧会一直挂着等，重建后那次等待永远不会有回应。
+        pendingPick?.success(null)
+        pendingPick = null
+        super.onDestroy()
+    }
+
+    // ===== E3 直连打印（实验）=====
+
+    private fun handleMmj(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "ensureBtPermission" -> {
+                if (ensureBtPermission(result)) result.success(true)
+            }
+            "bondedNames" -> result.success(mmjPrinter.bondedNames())
+            "probe" -> {
+                if (!ensureBtPermission(result)) return
+                val packets = call.argument<List<ByteArray>>("packets")
+                if (packets == null) {
+                    result.error("bad_args", "缺少 packets 参数", null)
+                    return
+                }
+                Thread {
+                    val text = mmjPrinter.probe(packets)
+                    getSharedPreferences("e3", MODE_PRIVATE)
+                        .edit().putString("last", text).apply()
+                    runOnUiThread { result.success(text) }
+                }.start()
+            }
+            "probeSequence" -> {
+                if (!ensureBtPermission(result)) return
+                val steps = call.argument<List<ByteArray>>("steps")
+                val labels = call.argument<List<String>>("labels") ?: emptyList()
+                if (steps == null) {
+                    result.error("bad_args", "缺少 steps 参数", null)
+                    return
+                }
+                Thread {
+                    val text = mmjPrinter.probeSequence(steps, labels)
+                    getSharedPreferences("e3", MODE_PRIVATE)
+                        .edit().putString("last", text).apply()
+                    runOnUiThread { result.success(text) }
+                }.start()
+            }
+            "scanChannels" -> {
+                if (!ensureBtPermission(result)) return
+                val probe = call.argument<ByteArray>("probe")
+                if (probe == null) {
+                    result.error("bad_args", "缺少 probe 参数", null)
+                    return
+                }
+                Thread {
+                    val text = mmjPrinter.scanChannels(probe)
+                    getSharedPreferences("e3", MODE_PRIVATE)
+                        .edit().putString("last", text).apply()
+                    runOnUiThread { result.success(text) }
+                }.start()
+            }
+            "lastResult" -> result.success(
+                getSharedPreferences("e3", MODE_PRIVATE).getString("last", "") ?: "",
+            )
+            "printPackets" -> {
+                if (!ensureBtPermission(result)) return
+                val packets = call.argument<List<ByteArray>>("packets")
+                val gapMs = (call.argument<Int>("gapMs") ?: 24).toLong()
+                if (packets == null) {
+                    result.error("bad_args", "缺少 packets 参数", null)
+                    return
+                }
+                val density = call.argument<Int>("density") ?: 0
+                val prefs = getSharedPreferences("e3", MODE_PRIVATE)
+                prefs.edit().putString("last", "开始打印（浓度 $density）").apply()
+                Thread {
+                    val err = mmjPrinter.write(packets, gapMs) { stage ->
+                        prefs.edit().putString("last", stage).apply()
+                    }
+                    val finalMsg = if (err.isEmpty()) "写入完成（浓度 $density）" else err
+                    prefs.edit().putString("last", finalMsg).apply()
+                    runOnUiThread {
+                        if (err.isEmpty()) result.success(true)
+                        else result.error("mmj_failed", err, null)
+                    }
+                }.start()
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun ensureBtPermission(result: MethodChannel.Result): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return true
+        }
+        pendingBt = result
+        requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), REQ_BT)
+        return false
+    }
+
     // ===== 权限（仅 API 24–28 需要）=====
 
     private fun ensureWritePermission(result: MethodChannel.Result) {
@@ -134,6 +369,12 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
                 grantResults[0] == PackageManager.PERMISSION_GRANTED
             pendingPermission?.success(granted)
             pendingPermission = null
+        }
+        if (requestCode == REQ_BT) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pendingBt?.success(granted)
+            pendingBt = null
         }
     }
 

@@ -7,7 +7,6 @@
 @Tags(<String>['offline'])
 library;
 
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,7 +21,7 @@ import '../support/render_capture.dart';
 import '../support/test_fonts.dart';
 
 /// 输出目录（仓库外，不入库）。
-const String kOutDir = r'D:\code\temp\p2-doc';
+final String kOutDir = devTempRoot('p2-doc');
 
 /// 成功标准 1 的样例：一句话里同时含行内公式与块级公式。
 const String kSample = r'''
@@ -41,12 +40,6 @@ const String kOversize =
     r'$$a_{1}+a_{2}+a_{3}+a_{4}+a_{5}+a_{6}+a_{7}+a_{8}+a_{9}+a_{10}+a_{11}+a_{12}+a_{13}+a_{14}=S$$';
 
 void main() {
-  // kOutDir 写死 Windows 路径；非 Windows 平台上反斜杠路径会被 Dart 当成相对
-  // 文件名，在仓库根生成垃圾目录（实测），因此直接早退跳过全部用例。
-  if (!Platform.isWindows) {
-    return;
-  }
-
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {

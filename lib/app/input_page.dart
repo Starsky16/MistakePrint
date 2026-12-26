@@ -1,10 +1,14 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../domain/input_preprocess.dart';
 import '../domain/token.dart';
 import '../domain/tokenizer.dart';
+import '../figures/figure_images.dart';
+import '../figures/figure_store.dart';
 import '../profiles/paper_profile.dart';
 import '../render/offscreen/offscreen_canvas.dart';
 import '../render/offscreen/print_renderer.dart';
@@ -29,6 +33,7 @@ class InputPage extends StatefulWidget {
     this.renderer = const PrintRenderer(),
     this.prefsStore = const AppPrefsStore(),
     this.galleryStore = const GalleryStore(),
+    this.figureStoreProvider,
   });
 
   /// 出图器，测试注入假实现以免真的跑离屏渲染。
@@ -38,6 +43,9 @@ class InputPage extends StatefulWidget {
 
   /// 相册存储，测试注入假实现以免碰平台通道。
   final GalleryStore galleryStore;
+
+  /// 题图库来源。默认走 path_provider 的应用支持目录；测试注入临时目录。
+  final Future<FigureStore> Function()? figureStoreProvider;
 
   @override
   State<InputPage> createState() => _InputPageState();
@@ -59,6 +67,9 @@ class _InputPageState extends State<InputPage> {
 
   /// 预处理小结（「识别到 N 处公式」）。只在文字真的变了时才重建页面。
   String _summary = '';
+
+  /// 题图库，懒加载一次。
+  FigureStore? _figures;
 
   @override
   void initState() {
@@ -106,6 +117,16 @@ class _InputPageState extends State<InputPage> {
     _refreshSummary();
   }
 
+  Future<FigureStore> _figureStore() async {
+    final FigureStore? cached = _figures;
+    if (cached != null) return cached;
+    final FigureStore store = widget.figureStoreProvider != null
+        ? await widget.figureStoreProvider!()
+        : FigureStore(root: await getApplicationSupportDirectory());
+    _figures = store;
+    return store;
+  }
+
   Future<void> _render() async {
     final String text = _text.text.trim();
     if (text.isEmpty || _rendering) return;
@@ -115,11 +136,30 @@ class _InputPageState extends State<InputPage> {
     final PreprocessResult prepared = preprocess(text, mode: _prefs.outputMode);
     // 分词器对未闭合定界符走 lenient 降级（整段当纯文本），告警不能只躺在 Token 里：
     // 它要跟预处理小结一起进预览页，用户才知道「这段为什么没排成公式」（计划 §5.7）。
+    final List<Token> tokens = tokenize(prepared.text);
     final List<String> notices = <String>[
       ...prepared.report.notices,
-      for (final Token token in tokenize(prepared.text))
+      for (final Token token in tokens)
         if (token.warning != null) token.warning!,
     ];
+
+    // 题图：先把被引用的图读出来，缺失的记一条告警（版式层会画占位框）。
+    final List<String> figureIds = <String>[
+      for (final Token token in tokens)
+        if (token.kind == TokenKind.figure) token.value,
+    ];
+    final FigureStore store = await _figureStore();
+    final Map<String, FigureEntry> figures = await store.load(figureIds);
+    for (final String id in figureIds) {
+      if (!figures.containsKey(id)) {
+        notices.add('找不到题图 $id，已用占位框代替');
+      }
+    }
+    // 位图图源要先解码好：离屏管线不排帧，异步解码的图只会画成空白。
+    final Map<String, ui.Image> figureImages = await decodeRasterFigures(
+      store,
+      figures,
+    );
     setState(() {
       _rendering = true;
       _error = null;
@@ -131,6 +171,8 @@ class _InputPageState extends State<InputPage> {
       final PrintImage image = await widget.renderer.render(
         prepared.text,
         profile,
+        figures: figures,
+        figureImages: figureImages,
         onProgress: (double progress, String stage) {
           if (!mounted) return;
           setState(() {

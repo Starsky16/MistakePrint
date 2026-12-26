@@ -16,7 +16,14 @@ String formatBytes(int bytes) {
 /// 数据源就是对相册的实时查询，没有本地索引——删完即生效，不存在「App 里删了、
 /// 图库还留着」的死链。
 class ImageStorePage extends StatefulWidget {
-  const ImageStorePage({super.key, this.store = const GalleryStore()});
+  const ImageStorePage({
+    super.key,
+    this.store = const GalleryStore(),
+    this.embedded = false,
+  });
+
+  /// 嵌在图库 tab 里时为 true：不自带 Scaffold/AppBar，标题由外层给。
+  final bool embedded;
 
   /// 相册来源，测试注入假实现。
   final GalleryStore store;
@@ -105,18 +112,7 @@ class _ImageStorePageState extends State<ImageStorePage> {
   Widget build(BuildContext context) {
     final int totalSize =
         _images.fold<int>(0, (int sum, GalleryImage image) => sum + image.size);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('输出图片'),
-        actions: <Widget>[
-          if (!_loading && _images.isNotEmpty)
-            TextButton(
-              onPressed: _deleteAll,
-              child: const Text('全部清空'),
-            ),
-        ],
-      ),
-      body: _loading
+    final Widget content = _loading
           ? const Center(child: CircularProgressIndicator())
           : _images.isEmpty
               ? const Center(child: Text('还没有输出图片'))
@@ -124,12 +120,20 @@ class _ImageStorePageState extends State<ImageStorePage> {
                   children: <Widget>[
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          '共 ${_images.length} 张 · 占用 ${formatBytes(totalSize)}',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              '共 ${_images.length} 张 · 占用 ${formatBytes(totalSize)}',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                          if (widget.embedded)
+                            TextButton(
+                              onPressed: _deleteAll,
+                              child: const Text('全部清空'),
+                            ),
+                        ],
                       ),
                     ),
                     Expanded(
@@ -159,7 +163,22 @@ class _ImageStorePageState extends State<ImageStorePage> {
                       ),
                     ),
                   ],
-                ),
+                );
+
+    if (widget.embedded) return content;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('输出图片'),
+        actions: <Widget>[
+          if (!_loading && _images.isNotEmpty)
+            TextButton(
+              onPressed: _deleteAll,
+              child: const Text('全部清空'),
+            ),
+        ],
+      ),
+      body: content,
     );
   }
 }

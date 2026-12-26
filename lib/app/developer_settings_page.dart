@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'mmj_spike.dart';
+
 import '../profiles/paper_profile.dart';
 import '../profiles/presets.dart';
 import '../state/profile_controller.dart';
@@ -157,6 +159,14 @@ class DeveloperSettingsPage extends StatelessWidget {
                   ),
               ],
             ),
+          ),
+          const Divider(),
+          _SectionHeader('E3 直连打印（实验）'),
+          ListTile(
+            title: const Text('直连打印测试图'),
+            subtitle: const Text('绕开喵喵机 App，按 55 / 75 / 95 三档浓度直发点阵'),
+            trailing: const Icon(Icons.bluetooth),
+            onTap: () => showMmjSpikeDialog(context),
           ),
           const SizedBox(height: 24),
         ],

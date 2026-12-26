@@ -31,8 +31,8 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-  # OFL 字体与其许可证一起打包，满足 OFL-1.1 的分发要求。
   assets:
+    # OFL 字体与其许可证一起打包，满足 OFL-1.1 的分发要求。
     - assets/fonts/NotoSansSC-OFL.txt
     - assets/fonts/STIXTwoMath-OFL.txt
 

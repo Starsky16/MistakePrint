@@ -12,6 +12,12 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mistake_print/figures/figure_spec.dart';
+import 'package:image/image.dart' as img;
+import 'package:mistake_print/figures/figure_images.dart';
+import 'package:mistake_print/figures/figure_store.dart';
+import 'package:mistake_print/figures/image_import.dart';
+import 'package:mistake_print/figures/function_spec.dart';
 import 'package:mistake_print/profiles/paper_profile.dart';
 import 'package:mistake_print/render/document_view.dart';
 import 'package:mistake_print/render/offscreen/offscreen_canvas.dart';
@@ -24,7 +30,7 @@ import '../support/render_capture.dart';
 import '../support/test_fonts.dart';
 
 /// 输出目录（仓库外，不入库）。
-const String kOutDir = r'D:\code\temp\p3-offscreen';
+final String kOutDir = devTempRoot('p3-offscreen');
 
 /// 含行内公式与块级公式的样例。
 const String kSample = r'''
@@ -74,12 +80,6 @@ String longText({int lines = 120}) {
 }
 
 void main() {
-  // kOutDir 写死 Windows 路径；非 Windows 平台上反斜杠路径会被 Dart 当成相对
-  // 文件名，在仓库根生成垃圾目录（实测），因此直接早退跳过全部用例。
-  if (!Platform.isWindows) {
-    return;
-  }
-
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {
@@ -178,6 +178,15 @@ void main() {
   });
 
   testWidgets('约 3000 点高的长图能出图，且内存增量受控', (WidgetTester tester) async {
+    // 测试环境没有原生通道，纹理上限会回落到保守的 4096（见
+    // `kFallbackMaxTextureSize`），而这份样例内容高约 7500 点，1× 都放不下，
+    // 会先在光栅化前被「请拆分题目」拦掉。这里显式模拟一台现代 GPU 的真机
+    // （GL_MAX_TEXTURE_SIZE = 16384），让用例验的是「长图能不能出」而不是
+    // 「兜底常数够不够大」。用完复原，避免污染同文件后续用例。
+    final int? savedTexLimit = OffscreenCanvas.maxTextureSizeCache;
+    OffscreenCanvas.maxTextureSizeCache = 16384;
+    addTearDown(() => OffscreenCanvas.maxTextureSizeCache = savedTexLimit);
+
     final int rssBefore = ProcessInfo.currentRss;
 
     late PrintImage image;
@@ -230,6 +239,144 @@ void main() {
     });
   });
 
+  testWidgets('带题图的题目走完整离屏管线，出 1-bit 图', (WidgetTester tester) async {
+    // 题图现在是 Dart 现画，整条链路（版式 → 光栅化 → 二值化 → 1-bit 编码）都能在
+    // 这里跑完，不必装 APK 上真机看。这条用例是「题图真能打印出来」的本地证据。
+    const String text = r'''
+已知函数 $f(x)=x^2-2$。
+
+[[fig1]]
+
+求 $f(x)$ 的最小值。
+
+[[fig2]]
+''';
+    final Map<String, FigureEntry> figures = <String, FigureEntry>{
+      'fig1': FigureEntry(
+        id: 'fig1',
+        name: '抛物线',
+        spec: FunctionSpec(buildFunctionFigure(expressions: <String>['x^2-2'])),
+      ),
+      'fig2': FigureEntry(
+        id: 'fig2',
+        name: '两条线',
+        spec: FunctionSpec(buildFunctionFigure(expressions: <String>['2x+1', 'sin(x)'])),
+      ),
+    };
+
+    late PrintImage image;
+    await tester.runAsync(() async {
+      image = await const PrintRenderer().render(
+        text,
+        kPaperangP1Default,
+        figures: figures,
+      );
+    });
+    debugPrint(
+      '[离屏] 含题图出图 ${image.width}x${image.height} '
+      '黑点 ${image.blackDots} (${(image.blackRatio * 100).toStringAsFixed(2)}%) '
+      '耗时 ${image.elapsed.inMilliseconds}ms',
+    );
+
+    writePng(kOutDir, 'p3-figures-1bit.png', image.png);
+
+    final ByteData ihdr = ByteData.sublistView(image.png);
+    expect(ihdr.getUint32(16), kPaperangP1Default.printableDotsWidth);
+    expect(ihdr.getUint8(24), 1, reason: 'bitDepth 必须为 1');
+    expect(ihdr.getUint8(25), 0, reason: 'colorType 必须为 0（灰度）');
+    // 正文 + 两张图：墨量必须明显高于纯文字题，否则说明图没画进去。
+    expect(image.blackDots, greaterThan(2000));
+  });
+
+  testWidgets('同一题连续出图墨量必须完全一致（真机时好时坏的回归）', (WidgetTester tester) async {
+    // ⭐ 真机 bug（2026-12-06）：两个带默认公式的 fig 一起出图，**时好时坏**——
+    // 6 次里 2 次 2.04%、4 次 19~22%，异常值还分好几档。根因是 `_paintLabel`
+    // 在 `paint()` 里调 `TextPainter.dispose()`：paint 只把文字记进 canvas 的
+    // Picture，真正光栅化在之后的 `toImage()`，提前释放 Paragraph 原生资源会让
+    // 光栅化读到已释放内存，画出垃圾像素。GC 时机不确定 ⇒ 结果随机。
+    //
+    // 这条用例连跑多次，断言墨量完全相同，锁死非确定性。
+    FigureEntry make(String id) => FigureEntry(
+      id: id,
+      name: 'y=x^2-2',
+      spec: FunctionSpec(buildFunctionFigure(expressions: <String>['x^2-2'])),
+    );
+    final Set<int> inks = <int>{};
+    for (int i = 0; i < 5; i++) {
+      late PrintImage image;
+      await tester.runAsync(() async {
+        image = await const PrintRenderer().render(
+          '[[fig1]]\n\n[[fig2]]',
+          kPaperangP1Default,
+          figures: <String, FigureEntry>{
+            'fig1': make('fig1'),
+            'fig2': make('fig2'),
+          },
+        );
+      });
+      inks.add(image.blackDots);
+    }
+    debugPrint('[稳定] 连续 5 次黑点 $inks');
+    expect(
+      inks,
+      hasLength(1),
+      reason: '同一输入应产出完全一致的墨量，实际出现 ${inks.length} 种：$inks',
+    );
+    expect(
+      inks.single / (kPaperangP1Default.printableDotsWidth * 529),
+      lessThan(0.08),
+      reason: '墨量过高，曲线溢出到图块外面了',
+    );
+  });
+
+  testWidgets('两个带默认公式的题图不会画出黑块（真机回归）', (WidgetTester tester) async {
+    // ⭐ 真机 bug（2026-12-06）：两个都带默认公式 `x^2-2` 的 fig 一起出图，
+    // 黑点率从 2.5% 涨到 23.66%，纸上出现整行全黑的大块。根因是曲线在值域外
+    // 溢出到图块之外很远的位置，而 `CustomPaint` 默认不裁剪。
+    //
+    // 这条用例锁死墨量：正常两张图应在 3% 上下，出黑块必然远超阈值。
+    FigureEntry make(String id) => FigureEntry(
+      id: id,
+      name: 'y=x^2-2',
+      spec: FunctionSpec(buildFunctionFigure(expressions: <String>['x^2-2'])),
+    );
+    late PrintImage image;
+    await tester.runAsync(() async {
+      image = await const PrintRenderer().render(
+        '[[fig1]]\n\n[[fig2]]',
+        kPaperangP1Default,
+        figures: <String, FigureEntry>{
+          'fig1': make('fig1'),
+          'fig2': make('fig2'),
+        },
+      );
+    });
+    final double ratio = image.blackRatio;
+    debugPrint('[回归] 两图 ${image.width}x${image.height} '
+        '黑点 ${image.blackDots} (${(ratio * 100).toStringAsFixed(2)}%)');
+    writePng(kOutDir, 'p3-two-default-figs.png', image.png);
+
+    expect(
+      ratio,
+      lessThan(0.08),
+      reason: '黑点率 ${(ratio * 100).toStringAsFixed(2)}% 过高，'
+          '曲线溢出到图块外面了（真机曾出现 23.66%）',
+    );
+  });
+
+  testWidgets('缺图的题目仍然能出图，只是少一张图', (WidgetTester tester) async {
+    // 引用了一张库里没有的图：版式层画占位框，出图不能失败。
+    late PrintImage image;
+    await tester.runAsync(() async {
+      image = await const PrintRenderer().render(
+        '题干\n\n[[fig9]]\n\n结尾',
+        kPaperangP1Default,
+      );
+    });
+    expect(image.png, isNotEmpty);
+    expect(image.width, kPaperangP1Default.printableDotsWidth);
+  });
+
   testWidgets('每个 job 恰好释放一次 ui.Image', (WidgetTester tester) async {
     final List<ui.Image> images = <ui.Image>[];
     await tester.runAsync(() async {
@@ -242,4 +389,91 @@ void main() {
     expect(images, hasLength(1));
     expect(images.single.debugDisposed, isTrue, reason: '捕获用图必须立即释放');
   });
+
+  testWidgets('位图题图走完整出图管线：落盘 → 读回 → 解码 → 出图', (WidgetTester tester) async {
+    final Directory root = Directory.systemTemp.createTempSync('fig-e2e');
+    addTearDown(() {
+      if (root.existsSync()) root.deleteSync(recursive: true);
+    });
+    final FigureStore store = FigureStore(root: root);
+
+    late Map<String, FigureEntry> loaded;
+    late Map<String, ui.Image> images;
+    // 落盘与解码都是真实 IO / 真实异步，fake async 里不会自己完成。
+    await tester.runAsync(() async {
+      final ImportedFigure imported = importFigureImage(
+        solidPng(0, width: 64, height: 32),
+        id: 'fig1',
+      )!;
+      await store.save(
+        FigureEntry(id: 'fig1', name: '纯黑块', spec: imported.spec),
+        rasterPng: imported.png,
+      );
+      loaded = await store.load(<String>['fig1']);
+      images = await decodeRasterFigures(store, loaded);
+    });
+
+    expect(loaded.keys, <String>['fig1']);
+    expect(images.keys, <String>['fig1']);
+
+    final RawCapture shot = await renderCapture(
+      tester,
+      renderDocument(
+        '[[fig1]]',
+        kPaperangP1Default,
+        figures: loaded,
+        figureImages: images,
+      ),
+    );
+
+    // 整块黑图排到 260 点宽、约 130 点高，墨量必然远超文字级别的几千点。
+    int dark = 0;
+    for (int i = 0; i < shot.rgba.length; i += 4) {
+      if (shot.rgba[i] < 128) dark++;
+    }
+    expect(dark, greaterThan(5000));
+  });
+
+  testWidgets('SVG 题图走完整出图管线', (WidgetTester tester) async {
+    const String svg = '''
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200">
+  <polygon points="30,170 270,170 150,30" fill="none" stroke="black" stroke-width="2"/>
+  <text x="20" y="190" font-size="18">A</text>
+  <text x="275" y="190" font-size="18">B</text>
+  <text x="145" y="22" font-size="18">C</text>
+</svg>
+''';
+
+    final Map<String, FigureEntry> figures = <String, FigureEntry>{
+      'fig1': FigureEntry(
+        id: 'fig1',
+        name: '三角形',
+        spec: const SvgSpec(source: svg, width: 300, height: 200),
+      ),
+    };
+
+    final RawCapture shot = await renderCapture(
+      tester,
+      renderDocument('看图：\n[[fig1]]\n求这个三角形的周长。', kPaperangP1Default, figures: figures),
+    );
+
+    int dark = 0;
+    for (int i = 0; i < shot.rgba.length; i += 4) {
+      if (shot.rgba[i] < 128) dark++;
+    }
+    // 图形 + 正文都在，墨量必须远超空白页。
+    expect(dark, greaterThan(800));
+  });
+}
+
+/// 造一张纯色 PNG。
+
+Uint8List solidPng(int v, {required int width, required int height}) {
+  final img.Image canvas = img.Image(width: width, height: height);
+  for (int y = 0; y < height; y++) {
+    for (int x = 0; x < width; x++) {
+      canvas.setPixelRgba(x, y, v, v, v, 255);
+    }
+  }
+  return Uint8List.fromList(img.encodePng(canvas));
 }

@@ -1,7 +1,11 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 
 import '../domain/token.dart';
 import '../domain/tokenizer.dart';
+import '../figures/figure_store.dart';
+import '../figures/figure_view.dart';
 import '../profiles/paper_profile.dart';
 import 'layout/math_metrics.dart';
 import 'math/flutter_math_renderer.dart';
@@ -30,8 +34,16 @@ Widget renderDocument(
   String text,
   PaperProfile profile, {
   MathRenderer renderer = const FlutterMathRenderer(),
+  Map<String, FigureEntry> figures = const <String, FigureEntry>{},
+  Map<String, ui.Image> figureImages = const <String, ui.Image>{},
 }) =>
-    DocumentView(tokens: tokenize(text), profile: profile, renderer: renderer);
+    DocumentView(
+      tokens: tokenize(text),
+      profile: profile,
+      renderer: renderer,
+      figures: figures,
+      figureImages: figureImages,
+    );
 
 /// 把分词结果按 [profile] 的约束排成固定点阵宽度的列。
 ///
@@ -49,12 +61,28 @@ class DocumentView extends StatefulWidget {
     required this.tokens,
     required this.profile,
     this.renderer = const FlutterMathRenderer(),
+    this.figures = const <String, FigureEntry>{},
+    this.figureImages = const <String, ui.Image>{},
     this.debugFormulaSink,
   });
 
   final List<Token> tokens;
   final PaperProfile profile;
   final MathRenderer renderer;
+
+  /// 题图 id → 图形规格（怎么画）。
+  ///
+  /// 只描述「怎么画」，不含像素：函数图按当时的宽度现算，位图按已解码的
+  /// [figureImages] 贴上去。两种图源在这层完全同构，正文里的 `[[figN]]` 不必
+  /// 关心它是什么。
+  final Map<String, FigureEntry> figures;
+
+  /// 题图 id → 已解码的位图，只有位图图源需要。
+  ///
+  /// **必须是已解码的 `ui.Image`**：`Image.memory` 的解码是异步的，而离屏管线的
+  /// 「排版 → 绘制 → toImage」全程同步不排帧，异步解码的图首帧只会画出空白占位
+  /// （与 E6 的根号缺失同一类问题）。解码交给调用方在开拍之前完成。
+  final Map<String, ui.Image> figureImages;
 
   /// 非空时每个渲染出的公式片段都会上报一次宽度；生产路径恒为 null。
   @visibleForTesting
@@ -133,6 +161,10 @@ class _DocumentViewState extends State<DocumentView> {
           blocks.add(_paragraph(_mathSpans(token.value, display: true), align: TextAlign.center));
         case TokenKind.inlineMath:
           paragraph.addAll(_mathSpans(token.value, display: false));
+        case TokenKind.figure:
+          // 题图独立成块：与正文不共行，避免图被折行逻辑切开。
+          flush();
+          blocks.add(_figureBlock(token.value));
         case TokenKind.text:
           final List<String> lines = token.value.split('\n');
           for (int i = 0; i < lines.length; i++) {
@@ -146,6 +178,44 @@ class _DocumentViewState extends State<DocumentView> {
     }
     flush();
     return _withGaps(blocks);
+  }
+
+  /// 题图块：按档案的显示宽居中，高由图源自己决定（函数图按值域，位图按纵横比）。
+  ///
+  /// 图块本身不关心图源类型：分发由 [buildFigureView] 按 `kind` 完成。函数图是
+  /// **现画**的（换档案宽度会按新宽度重绘，203 dpi 下不会被拉伸糊掉）；位图是导入
+  /// 时已抖动成纯黑白的像素，这里只做缩放。图缺失时画一个细边框占位（并留一条
+  /// 告警），不让整题渲染失败；告警文案由调用方（输入页）另行汇总进提示条。
+  Widget _figureBlock(String id) {
+    final double width = _figureWidth();
+    final FigureEntry? entry = widget.figures[id];
+    if (entry == null) {
+      debugPrint('[版式] 缺少题图 $id，已用占位框代替');
+    }
+    return Center(
+      child: buildFigureView(
+        id: id,
+        entry: entry,
+        width: width,
+        rasterImage: widget.figureImages[id],
+      ),
+    );
+  }
+
+  /// 题图显示宽：先夹在档案的绝对区间内，再夹到版心宽度以内。
+  ///
+  /// 两道闸各管一件事：绝对区间挡住 0/负数与「填个十万」这类脏值（画不出图或把
+  /// 出图撑爆），版心宽度保证图不会冲出纸面。上限取三者最小值，所以任何一份被
+  /// 改坏的档案都不可能让图超出版心。
+  double _figureWidth() {
+    final int configured = widget.profile.figureDisplayWidthPx;
+    final int maxWidth = widget.profile.printableDotsWidth;
+    final int upper = maxWidth < kMaxFigureDisplayWidthPx
+        ? maxWidth
+        : kMaxFigureDisplayWidthPx;
+    final int effective = configured
+        .clamp(kMinFigureDisplayWidthPx, upper > 0 ? upper : maxWidth);
+    return effective.toDouble();
   }
 
   /// 段间距：半个正文行高，取整以避免亚像素错位。

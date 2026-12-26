@@ -4,6 +4,7 @@
 // test/share/share_service_test.dart 覆盖，这里只断言「页面接线对不对」。
 
 import 'dart:async';
+import 'dart:ui' as ui;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -14,6 +15,7 @@ import 'package:mistake_print/app/input_page.dart';
 import 'package:mistake_print/app/preview_page.dart';
 import 'package:mistake_print/app/settings_page.dart';
 import 'package:mistake_print/domain/input_preprocess.dart';
+import 'package:mistake_print/figures/figure_store.dart';
 import 'package:mistake_print/profiles/paper_profile.dart';
 import 'package:mistake_print/profiles/presets.dart';
 import 'package:mistake_print/profiles/profile_store.dart';
@@ -29,35 +31,41 @@ import 'package:mistake_print/state/profile_controller.dart';
 /// PNG 用真实编码器生成一张棋盘格：`Image.memory` 拿到坏字节会抛异常，替身也得
 /// 是一张真图。
 PrintImage sampleImage() => PrintImage(
-      png: encodeBitmap(
-        List<List<bool>>.generate(
-          151,
-          (int y) => List<bool>.generate(384, (int x) => (x + y).isEven),
-        ),
-        withPhys: true,
-        dpi: 203,
-      ),
-      width: 384,
-      height: 151,
-      blackDots: 29088,
-      elapsed: const Duration(milliseconds: 120),
-      layoutPasses: 2,
-    );
+  png: encodeBitmap(
+    List<List<bool>>.generate(
+      151,
+      (int y) => List<bool>.generate(384, (int x) => (x + y).isEven),
+    ),
+    withPhys: true,
+    dpi: 203,
+  ),
+  width: 384,
+  height: 151,
+  blackDots: 29088,
+  elapsed: const Duration(milliseconds: 120),
+  layoutPasses: 2,
+);
 
-/// 记录收到的题干并直接返回一张图，不真的跑离屏渲染。
+/// 记录收到的题干与题图并直接返回一张图，不真的跑离屏渲染。
 class FakeRenderer extends PrintRenderer {
   FakeRenderer(this.image);
 
   final PrintImage image;
   final List<String> received = <String>[];
 
+  /// 最近一次收到的题图（id → 图形规格）。
+  Map<String, FigureEntry> receivedFigures = <String, FigureEntry>{};
+
   @override
   Future<PrintImage> render(
     String text,
     PaperProfile profile, {
+    Map<String, FigureEntry> figures = const <String, FigureEntry>{},
+    Map<String, ui.Image> figureImages = const <String, ui.Image>{},
     RenderProgressCallback? onProgress,
   }) async {
     received.add(text);
+    receivedFigures = figures;
     onProgress?.call(0.5, '排版完成');
     return image;
   }
@@ -122,18 +130,17 @@ void main() {
   });
 
   ProfileController controller() => ProfileController(
-        store: ProfileStore(rootProvider: () async => tempRoot),
-      );
+    store: ProfileStore(rootProvider: () async => tempRoot),
+  );
 
   Widget wrap(ProfileController c, Widget child) => ProfileScope(
-        controller: c,
-        child: MaterialApp(home: child),
-      );
+    controller: c,
+    child: MaterialApp(home: child),
+  );
 
   /// 取某个参数滑杆：参数名被写进了 Slider 的 key，不依赖控件顺序。
-  Slider sliderOf(WidgetTester tester, String label) => tester.widget<Slider>(
-        find.byKey(ValueKey<String>('dev-param-$label')),
-      );
+  Slider sliderOf(WidgetTester tester, String label) =>
+      tester.widget<Slider>(find.byKey(ValueKey<String>('dev-param-$label')));
 
   /// 开发者页比默认的 800×600 测试窗口高得多，懒加载的 ListView 不会构建屏幕外的
   /// 控件，所以先把画布拉大，免得找不到滑杆。
@@ -145,13 +152,16 @@ void main() {
 
   group('输入页', () {
     testWidgets('空输入时不能出图，填入样例会解锁', (WidgetTester tester) async {
-      await tester.pumpWidget(wrap(
-        controller(),
-        InputPage(
-          renderer: FakeRenderer(sampleImage()),
-          prefsStore: AppPrefsStore(rootProvider: () async => tempRoot),
+      await tester.pumpWidget(
+        wrap(
+          controller(),
+          InputPage(
+            figureStoreProvider: () async => FigureStore(root: tempRoot),
+            renderer: FakeRenderer(sampleImage()),
+            prefsStore: AppPrefsStore(rootProvider: () async => tempRoot),
+          ),
         ),
-      ));
+      );
 
       expect(
         tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
@@ -169,13 +179,16 @@ void main() {
 
     testWidgets('出图后进入预览页，题干经预处理后传给渲染器', (WidgetTester tester) async {
       final FakeRenderer renderer = FakeRenderer(sampleImage());
-      await tester.pumpWidget(wrap(
-        controller(),
-        InputPage(
-          renderer: renderer,
-          prefsStore: AppPrefsStore(rootProvider: () async => tempRoot),
+      await tester.pumpWidget(
+        wrap(
+          controller(),
+          InputPage(
+            figureStoreProvider: () async => FigureStore(root: tempRoot),
+            renderer: renderer,
+            prefsStore: AppPrefsStore(rootProvider: () async => tempRoot),
+          ),
         ),
-      ));
+      );
 
       await tester.tap(find.byTooltip('填入样例'));
       await tester.pump();
@@ -190,13 +203,16 @@ void main() {
 
     testWidgets('裸 LaTeX 会被预处理层包上定界符', (WidgetTester tester) async {
       final FakeRenderer renderer = FakeRenderer(sampleImage());
-      await tester.pumpWidget(wrap(
-        controller(),
-        InputPage(
-          renderer: renderer,
-          prefsStore: AppPrefsStore(rootProvider: () async => tempRoot),
+      await tester.pumpWidget(
+        wrap(
+          controller(),
+          InputPage(
+            figureStoreProvider: () async => FigureStore(root: tempRoot),
+            renderer: renderer,
+            prefsStore: AppPrefsStore(rootProvider: () async => tempRoot),
+          ),
         ),
-      ));
+      );
 
       await tester.enterText(find.byType(TextField), r'\frac{1}{2} > 0');
       await tester.pump();
@@ -212,13 +228,16 @@ void main() {
 
     testWidgets('未闭合公式按纯文本降级，并把告警带到预览页', (WidgetTester tester) async {
       final FakeRenderer renderer = FakeRenderer(sampleImage());
-      await tester.pumpWidget(wrap(
-        controller(),
-        InputPage(
-          renderer: renderer,
-          prefsStore: AppPrefsStore(rootProvider: () async => tempRoot),
+      await tester.pumpWidget(
+        wrap(
+          controller(),
+          InputPage(
+            figureStoreProvider: () async => FigureStore(root: tempRoot),
+            renderer: renderer,
+            prefsStore: AppPrefsStore(rootProvider: () async => tempRoot),
+          ),
         ),
-      ));
+      );
 
       // 少一个 `$`：分词器 lenient 分支把整段当纯文本（不抛异常），但必须告诉用户。
       await tester.enterText(find.byType(TextField), r'求 $\frac{1}{2} 的值');
@@ -233,10 +252,16 @@ void main() {
     testWidgets('输出模式写回偏好，并真的用在裁剪上', (WidgetTester tester) async {
       final FakePrefsStore store = FakePrefsStore();
       final FakeRenderer renderer = FakeRenderer(sampleImage());
-      await tester.pumpWidget(wrap(
-        controller(),
-        InputPage(renderer: renderer, prefsStore: store),
-      ));
+      await tester.pumpWidget(
+        wrap(
+          controller(),
+          InputPage(
+            figureStoreProvider: () async => FigureStore(root: tempRoot),
+            renderer: renderer,
+            prefsStore: store,
+          ),
+        ),
+      );
 
       await tester.tap(find.text(OutputMode.stemOnly.label));
       await tester.pump();
@@ -257,10 +282,12 @@ void main() {
 
   testWidgets('预览页展示出图信息与分享入口', (WidgetTester tester) async {
     final FakeGalleryStore store = FakeGalleryStore();
-    await tester.pumpWidget(wrap(
-      controller(),
-      PreviewPage(image: sampleImage(), galleryStore: store),
-    ));
+    await tester.pumpWidget(
+      wrap(
+        controller(),
+        PreviewPage(image: sampleImage(), galleryStore: store),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.textContaining('384 × 151 点'), findsOneWidget);
@@ -391,9 +418,9 @@ void main() {
       await tester.pumpWidget(wrap(c, const SettingsPage()));
 
       expect(
-        tester.widget<DropdownButton<String>>(
-          find.byType(DropdownButton<String>),
-        ).value,
+        tester
+            .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
+            .value,
         'paperang-p1',
       );
       expect(find.text('喵喵机 P1'), findsOneWidget);
@@ -437,7 +464,9 @@ void main() {
     });
   });
 
-  testWidgets('P2 档下正文字号选项按 dpi 缩放（24/27/30/33/35 点）', (WidgetTester tester) async {
+  testWidgets('P2 档下正文字号选项按 dpi 缩放（24/27/30/33/35 点）', (
+    WidgetTester tester,
+  ) async {
     useTallSurface(tester);
     final ProfileController c = controller();
     await tester.pumpWidget(wrap(c, const SettingsPage()));
@@ -467,7 +496,9 @@ void main() {
 
   group('AppPrefsStore', () {
     test('偏好在注入目录里往返一致', () async {
-      final AppPrefsStore store = AppPrefsStore(rootProvider: () async => tempRoot);
+      final AppPrefsStore store = AppPrefsStore(
+        rootProvider: () async => tempRoot,
+      );
       expect((await store.load()).outputMode, OutputMode.fullText);
 
       await store.save(const AppPrefs(outputMode: OutputMode.stemOnly));
@@ -477,11 +508,33 @@ void main() {
     });
 
     test('存档坏掉时回落默认值，不抛', () async {
-      final AppPrefsStore store = AppPrefsStore(rootProvider: () async => tempRoot);
+      final AppPrefsStore store = AppPrefsStore(
+        rootProvider: () async => tempRoot,
+      );
       await (await store.file()).writeAsString('{ 半个 JSON');
 
       final AppPrefs loaded = await store.load();
       expect(loaded.outputMode, OutputMode.fullText);
+    });
+  });
+
+  group('输入页 · 工具栏', () {
+    // 加图入口统一收敛到图库 tab 了（相册 / SVG / 函数图像都在那里），输入页不再
+    // 重复放一个函数图按钮。这条断言防止有人顺手加回来。
+    testWidgets('不再提供「插入函数图像」按钮，只保留填入样例', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        wrap(
+          controller(),
+          InputPage(
+            figureStoreProvider: () async => FigureStore(root: tempRoot),
+            renderer: FakeRenderer(sampleImage()),
+            prefsStore: AppPrefsStore(rootProvider: () async => tempRoot),
+          ),
+        ),
+      );
+
+      expect(find.byTooltip('插入函数图像'), findsNothing);
+      expect(find.byTooltip('填入样例'), findsOneWidget);
     });
   });
 }
