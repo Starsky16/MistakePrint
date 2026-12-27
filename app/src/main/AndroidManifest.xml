@@ -9,6 +9,11 @@
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+    <!-- E3 直连打印（实验）：经典蓝牙 SPP；API 31+ 运行时申请 BLUETOOTH_CONNECT -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <!-- 分享面板需要能查询接收 image/png 的应用（Android 11+ package visibility） -->
     <queries>

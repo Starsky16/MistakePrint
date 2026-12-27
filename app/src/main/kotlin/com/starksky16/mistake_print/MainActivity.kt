@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import io.ratex.RaTeXFontLoader
 import com.starksky16.mistake_print.native.GalleryStore
+import com.starksky16.mistake_print.native.MmjDirectPrinter
 import com.starksky16.mistake_print.state.ProfileController
 import com.starksky16.mistake_print.ui.MistakePrintApp
 import java.io.File
@@ -29,6 +30,9 @@ class MainActivity : ComponentActivity() {
     lateinit var galleryStore: GalleryStore
         private set
 
+    lateinit var mmjDirectPrinter: MmjDirectPrinter
+        private set
+
     lateinit var profileController: ProfileController
         private set
 
@@ -42,6 +46,7 @@ class MainActivity : ComponentActivity() {
         // （真机表现为「识别到 1 处公式」但出图全白）。
         RaTeXFontLoader.loadFromAssets(this, "fonts")
         galleryStore = GalleryStore(this)
+        mmjDirectPrinter = MmjDirectPrinter(this)
         profileController = ProfileController(
             File(filesDir, "profile.json"),
             File(filesDir, "prefs.json"),
