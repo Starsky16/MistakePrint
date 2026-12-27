@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Settings
@@ -63,8 +64,10 @@ fun InputPage(
     assets: AssetManager,
     onNavigateSettings: () -> Unit,
     onImageReady: (PrintImage, List<String>) -> Unit,
+    initialText: String = "",
+    onBack: (() -> Unit)? = null,
 ) {
-    var text by remember { mutableStateOf("") }
+    var text by remember { mutableStateOf(initialText) }
     var prefs by remember { mutableStateOf(AppPrefs()) }
     var rendering by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(0.0) }
@@ -119,6 +122,13 @@ fun InputPage(
         topBar = {
             TopAppBar(
                 title = { Text(APP_NAME) },
+                navigationIcon = {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
+                        }
+                    }
+                },
                 actions = {
                     IconButton(onClick = onNavigateSettings) {
                         Icon(Icons.Outlined.Settings, contentDescription = "设置")

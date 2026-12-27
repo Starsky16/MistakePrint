@@ -45,6 +45,7 @@ fun ImageStorePage(
     galleryStore: GalleryStore,
     activity: Activity,
     onBack: () -> Unit,
+    embedded: Boolean = false,
 ) {
     var images by remember { mutableStateOf<List<Map<String, Any?>>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -65,7 +66,7 @@ fun ImageStorePage(
     LaunchedEffect(Unit) { refresh() }
 
     Scaffold(
-        topBar = {
+        topBar = if (embedded) (@Composable {}) else (@Composable {
             AppBar(
                 "输出图片",
                 onBack = onBack,
@@ -75,7 +76,7 @@ fun ImageStorePage(
                     }
                 },
             )
-        },
+        }),
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             if (error != null) {

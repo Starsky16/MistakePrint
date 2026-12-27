@@ -1,6 +1,5 @@
 package com.starksky16.mistake_print.ui
 
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Settings
@@ -8,10 +7,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -19,12 +16,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import com.starksky16.mistake_print.MainActivity
 import com.starksky16.mistake_print.profiles.PaperProfile
-import com.starksky16.mistake_print.render.PrintImage
-import com.starksky16.mistake_print.state.AppPrefsStore
 import com.starksky16.mistake_print.state.ProfileController
 
 /** 应用显示名（首页标题与「关于」共用一处）。 */
@@ -33,8 +26,6 @@ const val APP_NAME = "MistakePrint"
 /** 应用版本号，与 `app/build.gradle.kts` 的 baseVersionName 一致。 */
 const val APP_VERSION = "1.3.0"
 
-private val SeedGreen = Color(0xFF2E6B4F)
-
 /** 应用根：持有唯一一份 ProfileController，并把当前档案共享给整棵树。 */
 @Composable
 fun MistakePrintApp(activity: MainActivity) {
@@ -42,69 +33,11 @@ fun MistakePrintApp(activity: MainActivity) {
     // 启动时读一次存档（与 Flutter 版 main.dart 的 initState 对齐）；之后
     // SettingsPage 不再重复 load，避免每次进设置都把手改的参数刷回存档值。
     LaunchedEffect(Unit) { controller.load() }
-    MaterialTheme(colorScheme = lightColorScheme(primary = SeedGreen)) {
-        var screen by remember { mutableStateOf<Screen>(Screen.Input) }
-        var pendingImage by remember { mutableStateOf<PrintImage?>(null) }
-        var pendingNotices by remember { mutableStateOf<List<String>>(emptyList()) }
-
-        when (val current = screen) {
-            Screen.Input -> InputPage(
-                controller = controller,
-                prefsStore = AppPrefsStore { java.io.File(activity.filesDir, "prefs.json") },
-                assets = activity.assets,
-                onNavigateSettings = { screen = Screen.Settings },
-                onImageReady = { image, notices ->
-                    pendingImage = image
-                    pendingNotices = notices
-                    screen = Screen.Preview
-                },
-            )
-
-            Screen.Preview -> {
-                val image = pendingImage
-                if (image == null) {
-                    screen = Screen.Input
-                } else {
-                    PreviewPage(
-                        image = image,
-                        notices = pendingNotices,
-                        galleryStore = activity.galleryStore,
-                        activity = activity,
-                        onBack = { screen = Screen.Input },
-                    )
-                }
-            }
-
-            Screen.Settings -> SettingsPage(
-                controller = controller,
-                onBack = { screen = Screen.Input },
-                onOpenImageStore = { screen = Screen.ImageStore },
-                onOpenFigureStore = { screen = Screen.FigureStore },
-                onOpenBtSelfTest = { screen = Screen.BtSelfTest },
-                onOpenDeveloper = { screen = Screen.DeveloperSettings },
-            )
-
-            Screen.FigureStore -> FigureStorePage(
-                activity = activity,
-                onBack = { screen = Screen.Settings },
-            )
-
-            Screen.BtSelfTest -> BtSelfTestPage(
-                activity = activity,
-                onBack = { screen = Screen.Settings },
-            )
-
-            Screen.DeveloperSettings -> DeveloperSettingsPage(
-                controller = controller,
-                onBack = { screen = Screen.Settings },
-            )
-
-            Screen.ImageStore -> ImageStorePage(
-                galleryStore = activity.galleryStore,
-                activity = activity,
-                onBack = { screen = Screen.Settings },
-            )
-        }
+    // 对齐 Flutter 版 ColorScheme.fromSeed(0xFF2E6B4F)：整套色板由绿色种子派生，
+    // 不混入 M3 默认紫色。
+    MaterialTheme(colorScheme = MpLightColorScheme) {
+        // 对齐 Flutter 版 HomeShell：底部三 tab（打印/图库/设置）。
+        HomeShellPage(activity = activity)
     }
 }
 
@@ -124,16 +57,6 @@ fun rememberProfile(controller: ProfileController): PaperProfile {
         onDispose { controller.removeListener(listener) }
     }
     return state.value
-}
-
-private sealed class Screen {
-    object Input : Screen()
-    object Preview : Screen()
-    object Settings : Screen()
-    object DeveloperSettings : Screen()
-    object ImageStore : Screen()
-    object FigureStore : Screen()
-    object BtSelfTest : Screen()
 }
 
 /** 统一页眉：返回键 + 标题 + 可选右侧操作。 */

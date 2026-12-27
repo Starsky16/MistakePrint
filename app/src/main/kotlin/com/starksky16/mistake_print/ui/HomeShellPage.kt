@@ -1,0 +1,374 @@
+package com.starksky16.mistake_print.ui
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.starksky16.mistake_print.MainActivity
+import com.starksky16.mistake_print.figures.*
+import com.starksky16.mistake_print.native.GalleryStore
+import com.starksky16.mistake_print.render.PrintImage
+import com.starksky16.mistake_print.state.AppPrefsStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/** 应用外壳：底部三 tab —— 打印 / 图库 / 设置，对齐 Flutter 版 HomeShell。
+ *
+ * 切 tab 不重建各页内容（输入页状态由 rememberSaveable 之外的方式维持在 shell 层）。
+ */
+@Composable
+fun HomeShellPage(activity: MainActivity) {
+    var tab by remember { mutableIntStateOf(0) }
+    var libraryEpoch by remember { mutableIntStateOf(0) }
+    var editorText by remember { mutableStateOf("") }
+    var pendingImage by remember { mutableStateOf<Pair<PrintImage, List<String>>?>(null) }
+    var showEditor by remember { mutableStateOf(false) }
+    var subPage by remember { mutableStateOf<String?>(null) }
+
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = tab == 0,
+                    onClick = { tab = 0 },
+                    icon = { Icon(Icons.Outlined.EditNote, contentDescription = null) },
+                    label = { Text("打印") },
+                )
+                NavigationBarItem(
+                    selected = tab == 1,
+                    onClick = { tab = 1; libraryEpoch++ },
+                    icon = { Icon(Icons.Outlined.PhotoLibrary, contentDescription = null) },
+                    label = { Text("图库") },
+                )
+                NavigationBarItem(
+                    selected = tab == 2,
+                    onClick = { tab = 2 },
+                    icon = { Icon(Icons.Outlined.Tune, contentDescription = null) },
+                    label = { Text("设置") },
+                )
+            }
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            when (tab) {
+                0 -> PrintHomePage(
+                    activity = activity,
+                    onOpenGallery = { tab = 1; libraryEpoch++ },
+                    onOpenEditor = { showEditor = true },
+                )
+                1 -> LibraryPage(
+                    key = libraryEpoch,
+                    activity = activity,
+                    onEditorText = { text -> editorText = text; showEditor = true },
+                )
+                2 -> SettingsPage(
+                    controller = activity.profileController,
+                    onBack = {},
+                    onOpenImageStore = { subPage = "imageStore" },
+                    onOpenFigureStore = { subPage = "figureStore" },
+                    onOpenBtSelfTest = { subPage = "btSelfTest" },
+                    onOpenDeveloper = { subPage = "developer" },
+                    embedded = true,
+                )
+            }
+            if (showEditor) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    InputPage(
+                        controller = activity.profileController,
+                        prefsStore = AppPrefsStore { File(activity.filesDir, "prefs.json") },
+                        assets = activity.assets,
+                        initialText = editorText,
+                        onNavigateSettings = { showEditor = false; tab = 2 },
+                        onImageReady = { image, notices ->
+                            pendingImage = image to notices
+                        },
+                        onBack = { showEditor = false },
+                    )
+                }
+            }
+            when (subPage) {
+                "imageStore" -> ImageStorePage(
+                    galleryStore = activity.galleryStore,
+                    activity = activity,
+                    onBack = { subPage = null },
+                )
+                "figureStore" -> FigureStorePage(
+                    activity = activity,
+                    onBack = { subPage = null },
+                )
+                "btSelfTest" -> BtSelfTestPage(activity = activity, onBack = { subPage = null })
+                "developer" -> DeveloperSettingsPage(
+                    controller = activity.profileController,
+                    onBack = { subPage = null },
+                )
+            }
+            pendingImage?.let { (image, notices) ->
+                PreviewPage(
+                    image = image,
+                    notices = notices,
+                    galleryStore = activity.galleryStore,
+                    activity = activity,
+                    onBack = { pendingImage = null },
+                )
+            }
+        }
+    }
+}
+
+/** 打印 tab：主入口卡 + 两张补充卡 + 最近生成横滑，对齐 Flutter 版 PrintHomePage。 */
+@Composable
+private fun PrintHomePage(
+    activity: MainActivity,
+    onOpenGallery: () -> Unit,
+    onOpenEditor: () -> Unit,
+) {
+    val galleryStore = activity.galleryStore
+    val figureStore = remember { FigureStore(File(activity.filesDir, "figures")) }
+    val scope = rememberCoroutineScope()
+    var recent by remember { mutableStateOf<List<Map<String, Any?>>>(emptyList()) }
+    var thumbs by remember { mutableStateOf<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap()) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    suspend fun refresh() {
+        try {
+            galleryStore.ensureReadPermission(activity)
+            val items = withContext(Dispatchers.IO) { galleryStore.listImages() }.take(6)
+            recent = items
+            val map = mutableMapOf<String, androidx.compose.ui.graphics.ImageBitmap>()
+            for (item in items) {
+                val uri = item["uri"]?.toString() ?: continue
+                val bmp = withContext(Dispatchers.IO) {
+                    try {
+                        val bytes = galleryStore.readBytes(uri)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    } catch (_: Exception) { null }
+                }
+                if (bmp != null) map[uri] = bmp
+            }
+            thumbs = map
+        } catch (_: Exception) { }
+    }
+
+    LaunchedEffect(Unit) { refresh() }
+
+    Scaffold(topBar = { TopAppBar(title = { Text(APP_NAME) }) }) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            PrimaryCard(
+                icon = Icons.Outlined.EditNote,
+                title = "粘贴题干出图",
+                subtitle = "支持 LaTeX 公式，出 1 位位图后分享给喵喵机",
+                onClick = onOpenEditor,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SecondaryCard(
+                    modifier = Modifier.weight(1f),
+                    icon = Icons.Outlined.ShowChart,
+                    title = "函数图像",
+                    subtitle = "表达式现画",
+                    onClick = {
+                        val id = nextFigureId(figureStore.list())
+                        scope.launch {
+                            // 打开添加函数图对话框，默认入库；写题时用 [[figN]] 引用
+                            message = "已准备添加函数图，写题时用 [[$id]] 引用"
+                        }
+                    },
+                )
+                SecondaryCard(
+                    modifier = Modifier.weight(1f),
+                    icon = Icons.Outlined.AddPhotoAlternate,
+                    title = "从相册加图",
+                    subtitle = "作为题图插入",
+                    onClick = {
+                        activity.onImagePicked = { uri ->
+                            scope.launch(Dispatchers.IO) {
+                                try {
+                                    val bytes = activity.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                        ?: error("无法读取选中的图片")
+                                    val id = nextFigureId(figureStore.list())
+                                    val imported = importImageToStore(figureStore, bytes, id)
+                                    message = if (imported != null) "已加进题图库 $id，写题时用 [[$id]] 引用" else "这张图解码不出来，换一张试试"
+                                } catch (e: Exception) {
+                                    message = "导入失败：${e.message}"
+                                } finally {
+                                    activity.onImagePicked = null
+                                }
+                            }
+                        }
+                        activity.startActivityForResult(
+                            android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+                                type = "image/*"
+                                addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                            },
+                            MainActivity.REQ_PICK_IMAGE,
+                        )
+                    },
+                )
+            }
+            if (message != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(message!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            Spacer(Modifier.height(24.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("最近生成", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.weight(1f))
+                if (recent.isNotEmpty()) TextButton(onClick = onOpenGallery) { Text("查看全部") }
+            }
+            Spacer(Modifier.height(8.dp))
+            if (recent.isEmpty()) {
+                Text("还没有输出图片", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp))
+            } else {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(recent, key = { it["uri"].toString() }) { item ->
+                        val uri = item["uri"].toString()
+                        Column(modifier = Modifier.width(96.dp).clickable(onClick = onOpenGallery)) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().height(100.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.White)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                                    .padding(4.dp),
+                            ) {
+                                val bmp = thumbs[uri]
+                                if (bmp != null && bmp.width > 1) {
+                                    Image(bmp, contentDescription = null, contentScale = ContentScale.Fit)
+                                } else {
+                                    Icon(Icons.Outlined.ImageNotSupported, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(item["name"]?.toString() ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrimaryCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(subtitle, style = MaterialTheme.typography.bodySmall)
+            }
+            Icon(Icons.Outlined.ChevronRight, contentDescription = null)
+        }
+    }
+}
+
+@Composable
+private fun SecondaryCard(
+    modifier: Modifier = Modifier,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Card(modifier = modifier.clickable(onClick = onClick)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.height(10.dp))
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(2.dp))
+            Text(subtitle, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+/** 图库 tab：两段 —— 题图（素材）/ 输出（成品），对齐 Flutter 版 LibraryPage。 */
+@Composable
+private fun LibraryPage(
+    key: Int,
+    activity: MainActivity,
+    onEditorText: (String) -> Unit,
+) {
+    var subTab by remember(key) { mutableIntStateOf(0) }
+    Scaffold(topBar = { TopAppBar(title = { Text("图库") }) }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            PrimaryTabRow(selectedTabIndex = subTab) {
+                Tab(selected = subTab == 0, onClick = { subTab = 0 }, text = { Text("题图") })
+                Tab(selected = subTab == 1, onClick = { subTab = 1 }, text = { Text("输出") })
+            }
+            when (subTab) {
+                0 -> FigureStorePage(
+                    activity = activity,
+                    onBack = {},
+                    embedded = true,
+                    onInsertText = onEditorText,
+                )
+                1 -> ImageStorePage(
+                    galleryStore = activity.galleryStore,
+                    activity = activity,
+                    onBack = {},
+                    embedded = true,
+                )
+            }
+        }
+    }
+}
+
+/** 把相册导入的位图缩到最长边 1024 并抖动成 1-bit PNG。 */
+private fun importImageToStore(store: FigureStore, bytes: ByteArray, id: String): FigureEntry? {
+    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+    val maxEdge = 1024
+    val scale = minOf(maxEdge.toFloat() / decoded.width, maxEdge.toFloat() / decoded.height, 1f)
+    val w = maxOf(1, (decoded.width * scale).toInt())
+    val h = maxOf(1, (decoded.height * scale).toInt())
+    val scaled = Bitmap.createScaledBitmap(decoded, w, h, true)
+    val pixels = IntArray(w * h)
+    scaled.getPixels(pixels, 0, w, 0, 0, w, h)
+    val rgba = ByteArray(w * h * 4)
+    var i = 0
+    for (p in pixels) {
+        rgba[i++] = ((p ushr 16) and 0xFF).toByte()
+        rgba[i++] = ((p ushr 8) and 0xFF).toByte()
+        rgba[i++] = (p and 0xFF).toByte()
+        rgba[i++] = ((p ushr 24) and 0xFF).toByte()
+    }
+    val black = com.starksky16.mistake_print.render.raster.binarize(
+        com.starksky16.mistake_print.render.raster.RawCapture(rgba, w, h),
+        protectStructureLines = false,
+        strictThreshold = 128,
+        structureRunLength = 24,
+        promoteSubDotStrokes = false,
+    )
+    val png = com.starksky16.mistake_print.render.raster.encodeBitmap(black, withPhys = false, dpi = 203)
+    decoded.recycle()
+    if (scaled != decoded) scaled.recycle()
+    val entry = FigureEntry(id, "图片 $id", RasterSpec("$id.png", w, h))
+    store.save(entry, png)
+    return entry
+}

@@ -38,7 +38,12 @@ import java.io.File
 
 /** 题图库页：管理函数图、SVG 与相册位图；点「复制引用」把 `[[figN]]` 插入题干。 */
 @Composable
-fun FigureStorePage(activity: MainActivity, onBack: () -> Unit) {
+fun FigureStorePage(
+    activity: MainActivity,
+    onBack: () -> Unit,
+    embedded: Boolean = false,
+    onInsertText: ((String) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val store = remember { FigureStore(File(activity.filesDir, "figures")) }
     val scope = rememberCoroutineScope()
@@ -58,50 +63,77 @@ fun FigureStorePage(activity: MainActivity, onBack: () -> Unit) {
         clipboard.setPrimaryClip(ClipData.newPlainText("题图引用", entry.reference))
     }
 
-    Scaffold(
-        topBar = {
-            AppBar("题图库", onBack = onBack, actions = {
-                IconButton(onClick = { showFunctionDialog = true }) {
-                    Icon(Icons.Outlined.PictureInPicture, contentDescription = "添加函数图")
-                }
-                IconButton(onClick = { showSvgDialog = true }) {
-                    Icon(Icons.Outlined.Add, contentDescription = "粘贴 SVG")
-                }
-                IconButton(onClick = {
-                    activity.onImagePicked = { uri ->
-                        scope.launch(Dispatchers.IO) {
-                            try {
-                                val bytes = activity.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                                    ?: error("无法读取选中的图片")
-                                val id = nextFigureId(store.list())
-                                val png = importFigureImage(bytes, id)
-                                if (png != null) {
-                                    store.save(FigureEntry(id, "图片 $id", png.spec), png.png)
-                                    refresh()
-                                } else {
-                                    error = "图片处理失败"
-                                }
-                            } catch (e: Exception) {
-                                error = e.message
-                            } finally {
-                                activity.onImagePicked = null
-                            }
-                        }
+    /** 从相册选图并导入题图库。 */
+    fun pickFromGallery() {
+        activity.onImagePicked = { uri ->
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val bytes = activity.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: error("无法读取选中的图片")
+                    val id = nextFigureId(store.list())
+                    val png = importFigureImage(bytes, id)
+                    if (png != null) {
+                        store.save(FigureEntry(id, "图片 $id", png.spec), png.png)
+                        refresh()
+                    } else {
+                        error = "图片处理失败"
                     }
-                    activity.startActivityForResult(
-                        Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                            type = "image/*"
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                        },
-                        MainActivity.REQ_PICK_IMAGE,
-                    )
-                }) {
-                    Icon(Icons.Outlined.Image, contentDescription = "从相册导入")
+                } catch (e: Exception) {
+                    error = e.message
+                } finally {
+                    activity.onImagePicked = null
                 }
-            })
-        },
+            }
+        }
+        activity.startActivityForResult(
+            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                type = "image/*"
+                addCategory(Intent.CATEGORY_OPENABLE)
+            },
+            MainActivity.REQ_PICK_IMAGE,
+        )
+    }
+
+    val actions: @Composable () -> Unit = {
+        Row {
+            IconButton(onClick = { showFunctionDialog = true }) {
+                Icon(Icons.Outlined.PictureInPicture, contentDescription = "添加函数图")
+            }
+            IconButton(onClick = { showSvgDialog = true }) {
+                Icon(Icons.Outlined.Add, contentDescription = "粘贴 SVG")
+            }
+            IconButton(onClick = { pickFromGallery() }) {
+                Icon(Icons.Outlined.Image, contentDescription = "从相册导入")
+            }
+        }
+    }
+
+    Scaffold(
+        topBar = if (embedded) (@Composable {}) else (@Composable { AppBar("题图库", onBack = onBack, actions = actions) }),
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            if (embedded) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilledTonalButton(onClick = { pickFromGallery() }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("相册", maxLines = 1)
+                    }
+                    FilledTonalButton(onClick = { showSvgDialog = true }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("SVG", maxLines = 1)
+                    }
+                    FilledTonalButton(onClick = { showFunctionDialog = true }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Outlined.PictureInPicture, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("函数图", maxLines = 1)
+                    }
+                }
+            }
             if (error != null) {
                 Text(error!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
             }

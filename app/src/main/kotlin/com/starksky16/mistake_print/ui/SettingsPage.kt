@@ -53,13 +53,14 @@ fun SettingsPage(
     onOpenFigureStore: () -> Unit,
     onOpenBtSelfTest: () -> Unit,
     onOpenDeveloper: () -> Unit,
+    embedded: Boolean = false,
 ) {
     val profile = rememberProfile(controller)
     var showModelDialog by remember { mutableStateOf(false) }
     var showAddModelDialog by remember { mutableStateOf(false) }
     var aboutTaps by remember { mutableIntStateOf(0) }
 
-    Scaffold(topBar = { AppBar("设置", onBack = onBack) }) { padding ->
+    Scaffold(topBar = if (embedded) (@Composable {}) else (@Composable { AppBar("设置", onBack = onBack) })) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()),
         ) {
