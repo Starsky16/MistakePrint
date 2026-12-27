@@ -52,6 +52,7 @@ fun FigureStorePage(
     var error by remember { mutableStateOf<String?>(null) }
     var showFunctionDialog by remember { mutableStateOf(false) }
     var showSvgDialog by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<FigureEntry?>(null) }
 
     fun refresh() {
         entries = store.listAll()
@@ -75,9 +76,9 @@ fun FigureStorePage(
                     val bytes = activity.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                         ?: error("无法读取选中的图片")
                     val id = nextFigureId(store.list())
-                    val png = importFigureImage(bytes, id)
-                    if (png != null) {
-                        store.save(FigureEntry(id, "图片 $id", png.spec), png.png)
+                    val imported = com.starksky16.mistake_print.figures.importFigureImage(bytes, id)
+                    if (imported != null) {
+                        store.save(FigureEntry(id, "图片 $id", imported.spec), imported.png)
                         refresh()
                     } else {
                         error = "图片处理失败"
@@ -169,10 +170,7 @@ fun FigureStorePage(
                             IconButton(onClick = { copyReference(entry) }) {
                                 Icon(Icons.Outlined.ContentCopy, contentDescription = "复制引用")
                             }
-                            IconButton(onClick = {
-                                store.delete(entry.id)
-                                refresh()
-                            }) {
+                            IconButton(onClick = { pendingDelete = entry }) {
                                 Icon(Icons.Outlined.Delete, contentDescription = "删除")
                             }
                         }
@@ -180,6 +178,22 @@ fun FigureStorePage(
                 }
             }
         }
+    }
+
+    pendingDelete?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除题图") },
+            text = { Text("确定删除「${entry.name}」（${entry.reference}）？题干里的引用将变成占位框。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    store.delete(entry.id)
+                    pendingDelete = null
+                    refresh()
+                }) { Text("删除") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } },
+        )
     }
 
     if (showFunctionDialog) {
@@ -283,36 +297,3 @@ private fun SvgFigureDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) 
         },
     )
 }
-
-/** 把相册导入的位图缩到最长边 1024 并抖动成 1-bit PNG（对齐 Dart 版 image_import.dart）。 */
-private fun importFigureImage(bytes: ByteArray, id: String): ImportedFigure? {
-    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-    val maxEdge = 1024
-    val scale = minOf(maxEdge.toFloat() / decoded.width, maxEdge.toFloat() / decoded.height, 1f)
-    val w = maxOf(1, (decoded.width * scale).toInt())
-    val h = maxOf(1, (decoded.height * scale).toInt())
-    val scaled = Bitmap.createScaledBitmap(decoded, w, h, true)
-    val pixels = IntArray(w * h)
-    scaled.getPixels(pixels, 0, w, 0, 0, w, h)
-    val rgba = ByteArray(w * h * 4)
-    var i = 0
-    for (p in pixels) {
-        rgba[i++] = ((p ushr 16) and 0xFF).toByte()
-        rgba[i++] = ((p ushr 8) and 0xFF).toByte()
-        rgba[i++] = (p and 0xFF).toByte()
-        rgba[i++] = ((p ushr 24) and 0xFF).toByte()
-    }
-    val black = binarize(
-        com.starksky16.mistake_print.render.raster.RawCapture(rgba, w, h),
-        protectStructureLines = false,
-        strictThreshold = 128,
-        structureRunLength = 24,
-        promoteSubDotStrokes = false,
-    )
-    val png = encodeBitmap(black, withPhys = false, dpi = 203)
-    decoded.recycle()
-    if (scaled != decoded) scaled.recycle()
-    return ImportedFigure(RasterSpec("$id.png", w, h), png)
-}
-
-private data class ImportedFigure(val spec: RasterSpec, val png: ByteArray)

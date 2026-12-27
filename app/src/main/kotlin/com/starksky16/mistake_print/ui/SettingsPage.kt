@@ -1,6 +1,7 @@
 package com.starksky16.mistake_print.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -27,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import com.starksky16.mistake_print.profiles.ThinLinePreset
 import com.starksky16.mistake_print.profiles.builtInProfileById
 import com.starksky16.mistake_print.profiles.detectThinLinePreset
@@ -108,10 +112,48 @@ fun SettingsPage(
             }
 
             SectionHeader("正文字号")
-            Text(
-                "当前 ${profile.bodyFontPx.toInt()} 点（可在开发者模式调整）",
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
+            val fontOptions = listOf(16.0, 18.0, 20.0, 22.0, 24.0)
+                .map { (it * profile.dpi / 203.0).roundToInt().toDouble() }
+            val minMathPx = (24.0 * profile.dpi / 203.0).roundToInt().toDouble()
+            val isPreset = fontOptions.contains(profile.bodyFontPx)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("正文字号")
+                    Text(
+                        if (isPreset) "正文字体大小" else "当前 ${profile.bodyFontPx.toInt()} 点（开发者自定义）",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                var expanded by remember { mutableStateOf(false) }
+                Box {
+                    TextButton(onClick = { expanded = true }) {
+                        Text("${profile.bodyFontPx.toInt()} 点")
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        fontOptions.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text("${option.toInt()} 点") },
+                                onClick = {
+                                    expanded = false
+                                    val mathScale = profile.mathFontPx / profile.bodyFontPx
+                                    val nextMinFont = minOf(profile.minFontPx, option)
+                                    val nextMath = maxOf(minMathPx, mathScale * option)
+                                    CoroutineScope(Dispatchers.Main).launch {
+                                        controller.update(profile.copyWith(
+                                            bodyFontPx = option,
+                                            minFontPx = nextMinFont,
+                                            mathFontPx = nextMath,
+                                        ))
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
 
             SectionHeader("题图与直连打印")
             SettingsRow(

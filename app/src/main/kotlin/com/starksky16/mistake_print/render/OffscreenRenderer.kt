@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import com.starksky16.mistake_print.figures.FigureEntry
+import com.starksky16.mistake_print.native.GalleryStore
 import com.starksky16.mistake_print.profiles.PaperProfile
 import com.starksky16.mistake_print.render.raster.RawCapture
 import com.starksky16.mistake_print.render.raster.binarize
@@ -41,7 +42,10 @@ data class PrintImage(
  * 最后二值化并编码为 1-bit PNG（bitDepth=1 / colorType=0）。
  * 整个方法为纯 CPU 计算，调用方应在 Dispatchers.Default / IO 后台线程执行。
  */
-class OffscreenRenderer(private val assets: AssetManager) {
+class OffscreenRenderer(
+    private val assets: AssetManager,
+    private val galleryStore: GalleryStore? = null,
+) {
     fun render(
         text: String,
         profile: PaperProfile,
@@ -65,7 +69,12 @@ class OffscreenRenderer(private val assets: AssetManager) {
 
         // 纯 Bitmap 路径不经过 GPU 纹理上传，保留总像素预算防 OOM；
         // 纹理上限约束（原 EGL 查询）在本路径不再需要。
-        val factor = supersampleFactor(widthDots = layout.widthDots, heightDots = layout.heightDots)
+        val maxTextureSize = galleryStore?.queryMaxTextureSize()
+        val factor = supersampleFactor(
+            widthDots = layout.widthDots,
+            heightDots = layout.heightDots,
+            maxTextureSize = maxTextureSize,
+        )
         onProgress?.invoke(
             RenderProgress(0.60, if (factor > 1) "光栅化（$factor× 超采样）" else "光栅化")
         )

@@ -48,9 +48,10 @@ fun PreviewPage(
 ) {
     var saveState by remember { mutableStateOf<SaveState>(SaveState.Saving) }
     var shareMessage by remember { mutableStateOf<String?>(null) }
+    var retryEpoch by remember { mutableStateOf(0) }
     val bitmap = remember(image.png) { BitmapFactory.decodeByteArray(image.png, 0, image.png.size)?.asImageBitmap() }
 
-    LaunchedEffect(image.png) {
+    LaunchedEffect(image.png, retryEpoch) {
         saveState = SaveState.Saving
         val name = "mistake_" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) +
             "-${image.width}x${image.height}.png"
@@ -78,6 +79,7 @@ fun PreviewPage(
                     contentDescription = "出图预览",
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     contentScale = ContentScale.Fit,
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.None,
                 )
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -97,7 +99,10 @@ fun PreviewPage(
                         Text("正在写入相册…")
                     }
                     is SaveState.Saved -> Text("已保存到相册 · ${s.uri}", style = MaterialTheme.typography.bodySmall)
-                    is SaveState.Failed -> Text("保存到相册失败：${s.message}", color = MaterialTheme.colorScheme.error)
+                    is SaveState.Failed -> Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("保存到相册失败：${s.message}", color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+                        androidx.compose.material3.TextButton(onClick = { retryEpoch++ }) { Text("重试") }
+                    }
                 }
                 if (shareMessage != null) {
                     Text(shareMessage!!, style = MaterialTheme.typography.bodySmall)

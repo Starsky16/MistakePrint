@@ -1,6 +1,7 @@
 package com.starksky16.mistake_print.native
 
 import android.Manifest
+import kotlin.coroutines.resume
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
@@ -19,14 +20,36 @@ class MmjDirectPrinter(private val activity: Activity) {
 
     private val printer = MmjPrinter()
 
-    /** 提前申请蓝牙权限（API 31+ 为运行时权限）。 */
-    fun ensurePermission(): Boolean {
+    private var pendingPermission: kotlin.coroutines.Continuation<Boolean>? = null
+    private var lastResultText: String = ""
+
+    /** 提前申请蓝牙权限（API 31+ 为运行时权限）；等待授权结果后再返回。 */
+    suspend fun ensurePermission(): Boolean {
         if (Build.VERSION.SDK_INT < 31) return true
         if (ContextCompat.checkSelfPermission(activity, Manifest.permission.BLUETOOTH_CONNECT) ==
             PackageManager.PERMISSION_GRANTED
         ) return true
-        activity.requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), REQ_BT_CONNECT)
-        return false
+        return kotlin.coroutines.suspendCoroutine { cont ->
+            pendingPermission = cont
+            activity.requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), REQ_BT_CONNECT)
+        }
+    }
+
+    /** 由 MainActivity.onRequestPermissionsResult 转发授权结果。 */
+    fun onRequestPermissionsResult(grantResults: IntArray) {
+        val cont = pendingPermission ?: return
+        pendingPermission = null
+        cont.resume(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
+    }
+
+    /** 上一次 E3 自检/打印现场，跨操作保留便于排错。 */
+    fun lastResult(): String = lastResultText
+
+    /** 通用命令自检：发一条任意命令帧并读回包。 */
+    fun probeCommand(cmd: Int, payload: ByteArray): String {
+        val out = printer.probe(listOf(MmjProtocol.packet(cmd, 0, payload)))
+        lastResultText = out
+        return out
     }
 
     /** 已配对设备名列表（排错用）。 */

@@ -16,6 +16,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,9 +32,6 @@ import com.starksky16.mistake_print.figures.*
 import com.starksky16.mistake_print.native.GalleryStore
 import com.starksky16.mistake_print.render.PrintImage
 import com.starksky16.mistake_print.state.AppPrefsStore
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
 /** 应用外壳：底部三 tab —— 打印 / 图库 / 设置，对齐 Flutter 版 HomeShell。
@@ -47,9 +47,38 @@ fun HomeShellPage(activity: MainActivity) {
     var showEditor by remember { mutableStateOf(false) }
     var subPage by remember { mutableStateOf<String?>(null) }
     val figureStore = remember { FigureStore(java.io.File(activity.filesDir, "figures")) }
+    var toast by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    suspend fun drainSharedImage() {
+        val uri = activity.consumeSharedImage() ?: return
+        val bytes = try {
+            activity.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        } catch (e: Exception) {
+            toast = "无法读取分享的图片：${e.message}"
+            return
+        }
+        if (bytes == null) { toast = "无法读取分享的图片"; return }
+        val id = withContext(Dispatchers.IO) { nextFigureId(figureStore.list()) }
+        val imported = withContext(Dispatchers.IO) { importFigureImage(bytes, id)?.let { imported -> figureStore.save(FigureEntry(id, "图片 $id", imported.spec), imported.png); imported.spec } }
+        toast = if (imported != null) "已从分享导入 $id" else "分享的这张图解码不出来"
+        tab = 1
+        libraryEpoch++
+    }
+
+    LaunchedEffect(Unit) { drainSharedImage() }
+    DisposableEffect(activity) {
+        val listener: () -> Unit = { scope.launch { drainSharedImage() } }
+        activity.onSharedImageArrived = listener
+        onDispose { if (activity.onSharedImageArrived === listener) activity.onSharedImageArrived = null }
+    }
+    LaunchedEffect(Unit) {
+        activity.onPickError = { toast = it }
+    }
 
     Scaffold(
-        bottomBar = {
+        bottomBar = if (showEditor || pendingImage != null || subPage != null) (@Composable {}) else {
+            {
             NavigationBar {
                 NavigationBarItem(
                     selected = tab == 0,
@@ -69,6 +98,7 @@ fun HomeShellPage(activity: MainActivity) {
                     icon = { Icon(Icons.Outlined.Tune, contentDescription = null) },
                     label = { Text("设置") },
                 )
+            }
             }
         },
     ) { padding ->
@@ -127,6 +157,12 @@ fun HomeShellPage(activity: MainActivity) {
                     controller = activity.profileController,
                     onBack = { subPage = null },
                 )
+            }
+            if (toast != null) {
+                androidx.compose.material3.Snackbar(
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                    action = { TextButton(onClick = { toast = null }) { Text("知道了") } },
+                ) { Text(toast!!) }
             }
             pendingImage?.let { (image, notices) ->
                 PreviewPage(
@@ -212,7 +248,7 @@ private fun PrintHomePage(
                                     val bytes = activity.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                                         ?: error("无法读取选中的图片")
                                     val id = nextFigureId(figureStore.list())
-                                    val imported = importImageToStore(figureStore, bytes, id)
+                                    val imported = importFigureImage(bytes, id)?.let { imported -> figureStore.save(FigureEntry(id, "图片 $id", imported.spec), imported.png); imported.spec }
                                     message = if (imported != null) "已加进题图库 $id，写题时用 [[$id]] 引用" else "这张图解码不出来，换一张试试"
                                 } catch (e: Exception) {
                                     message = "导入失败：${e.message}"
@@ -352,37 +388,4 @@ private fun LibraryPage(
             }
         }
     }
-}
-
-/** 把相册导入的位图缩到最长边 1024 并抖动成 1-bit PNG。 */
-private fun importImageToStore(store: FigureStore, bytes: ByteArray, id: String): FigureEntry? {
-    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-    val maxEdge = 1024
-    val scale = minOf(maxEdge.toFloat() / decoded.width, maxEdge.toFloat() / decoded.height, 1f)
-    val w = maxOf(1, (decoded.width * scale).toInt())
-    val h = maxOf(1, (decoded.height * scale).toInt())
-    val scaled = Bitmap.createScaledBitmap(decoded, w, h, true)
-    val pixels = IntArray(w * h)
-    scaled.getPixels(pixels, 0, w, 0, 0, w, h)
-    val rgba = ByteArray(w * h * 4)
-    var i = 0
-    for (p in pixels) {
-        rgba[i++] = ((p ushr 16) and 0xFF).toByte()
-        rgba[i++] = ((p ushr 8) and 0xFF).toByte()
-        rgba[i++] = (p and 0xFF).toByte()
-        rgba[i++] = ((p ushr 24) and 0xFF).toByte()
-    }
-    val black = com.starksky16.mistake_print.render.raster.binarize(
-        com.starksky16.mistake_print.render.raster.RawCapture(rgba, w, h),
-        protectStructureLines = false,
-        strictThreshold = 128,
-        structureRunLength = 24,
-        promoteSubDotStrokes = false,
-    )
-    val png = com.starksky16.mistake_print.render.raster.encodeBitmap(black, withPhys = false, dpi = 203)
-    decoded.recycle()
-    if (scaled != decoded) scaled.recycle()
-    val entry = FigureEntry(id, "图片 $id", RasterSpec("$id.png", w, h))
-    store.save(entry, png)
-    return entry
 }

@@ -95,18 +95,19 @@ fun InputPage(
     suspend fun doRender() {
         if (trimmed.isEmpty() || rendering) return
         val prepared = preprocess(trimmed, prefs.outputMode)
+        val tokens = tokenize(prepared.text)
+        val referenced = tokens.filter { it.kind == com.starksky16.mistake_print.domain.TokenKind.figure }.map { it.value }
+        val figures = figureStore.load(referenced)
+        val missing = referenced.filter { !figures.containsKey(it) }
         val notices = prepared.report.notices +
-            tokenize(prepared.text).mapNotNull { it.warning }
+            tokens.mapNotNull { it.warning } +
+            missing.map { "找不到题图 $it，已用占位框代替" }
         rendering = true
         error = null
         progress = 0.0
         stage = "准备"
         try {
             val image = withContext(Dispatchers.Default) {
-                val referenced = com.starksky16.mistake_print.domain.tokenize(prepared.text)
-                    .filter { it.kind == com.starksky16.mistake_print.domain.TokenKind.figure }
-                    .map { it.value }
-                val figures = figureStore.load(referenced)
                 val rasterBytes = figureStore.loadRasterBytes(figures)
                 val renderer = OffscreenRenderer(assets)
                 renderer.render(prepared.text, profile, figures, rasterBytes) { p ->
@@ -120,7 +121,7 @@ fun InputPage(
             error = e.message
             rendering = false
         } catch (e: Exception) {
-            error = e.toString()
+            error = e.message ?: "出图失败"
             rendering = false
         }
     }
