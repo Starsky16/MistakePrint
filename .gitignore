@@ -40,9 +40,14 @@ app.*.symbols
 app.*.map.json
 
 # Android Studio will place build artifacts here
-/android/app/debug
-/android/app/profile
-/android/app/release
+/app/debug
+/app/profile
+/app/release
+/app/build/
+.gradle/
+
+# 签名材料（路径键，不入库、不含口令）
+/android/key.properties
 
 # Widget Preview related
 .widget_preview/

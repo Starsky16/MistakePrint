@@ -4,13 +4,15 @@
 
 - 面向场景：作业帮等 App 的错题打印，题干里混有中文、数学公式与教材符号。
 - 内置机型：**喵喵机 P1**（203 dpi / 384 点，已实机验证）、**喵喵机 P2 / P2S**（300 dpi / 576 点，按 dpi 比例推导、未经实机验证）。设置页可切换机型；更多机型见下文「机型适配」。
-- 平台：Android 手机端，Flutter + Material Design 3。
+- 平台：Android 手机端，Kotlin + Jetpack Compose Material 3（`dev-kotlin` 分支；`main` 仍为 Flutter 版）。
+
+## 功能范围
+
+- **题图支持三种来源**：函数图（表达式现画）、SVG 矢量图（AI 生成后粘贴）、相册位图导入；均通过 `[[figN]]` 引用插入正文，独立成块居中排版。
+- **蓝牙直连打印处于实验阶段（E3）**：设置页「蓝牙直连自检」可直接向已配对的喵喵机 SPP 发送协议帧，不作正式打印通道；不生成 ESC/POS、CPCL、TSPL 等通用指令，不接入喵喵机 SDK、不自动化其官方 App。
 
 ## 非目标（明确不做，避免范围漂移）
 
-- **不做蓝牙 / BLE 通信**，不生成 ESC/POS、CPCL、TSPL 等打印机指令，不直接驱动打印机。
-- 不做设备配对、不接入喵喵机 SDK、不自动化其官方 App。
-- **不接受用户导入图片**（无扫描件、无截图题）。题图由表达式在应用内生成，不是图片输入。
 - 不做 OCR，不做题库管理，不做错题本业务。
 - 化学式（mhchem `\ce{}`）为后续增量，不阻塞首期。
 
@@ -21,9 +23,9 @@
 1. 打开 App，首页就是一个大输入框。把 AI 生成的错题解答**整段粘**进去即可：
    **裸 LaTeX**（没有 `$` 包裹的 `\frac`、`\log` 之类）会自动识别成公式，不需要手动补定界符；
    输入时输入框下方会实时显示「识别到 N 处公式」。
-   需要函数图像时，点输入框右上角的「插入函数图像」：每行填一条 `y=f(x)`
-   （最多 4 条，支持 `sin/cos/tan/sqrt/abs/exp/log/ln`，变量只能用 `x`），
-   生成预览后「插入」，题干里会出现 `[[fig1]]` 这样的引用；图会独立成块居中排版。
+   需要题图时，在设置页「题图库」添加函数图（每行 `y=f(x)`，最多 4 条，支持
+   `sin/cos/tan/sqrt/abs/exp/log/ln`，变量只能用 `x`）、粘贴 AI 生成的 SVG、
+   或从相册导入位图；点「复制引用」后在题干里粘贴 `[[fig1]]`，图会独立成块居中排版。
 2. 顶部切换输出模式：**「只打印题干」**或**「题干 + 解答」**（默认后者，选择会被记住）。
 3. 点「生成图片」，进入预览页。这一页会给出尺寸（点数）、黑点占比、排版轮数与耗时，
    以及预处理与降级提示（识别情况、未闭合的公式等）。
@@ -79,12 +81,15 @@
 
 ## 构建与检查
 
+`dev-kotlin` 分支（纯 Kotlin + Compose）：
+
 ```bash
-flutter pub get
-flutter analyze
-flutter test
-flutter build apk --debug
+./gradlew :app:testDebugUnitTest
+./gradlew :app:assembleDebug
+DEV_BUILD=true ./gradlew :app:assembleRelease
 ```
+
+`main` 分支（Flutter 版，冻结）：`flutter pub get` / `flutter analyze` / `flutter test` / `flutter build apk --debug`。
 
 release 签名从 `android/key.properties` 引用（不入库、不含口令，指向仓库外的 keystore）；
 构建后用 `apksigner verify --print-certs` 确认签名 DN 是 `CN=MistakePrint`，回落成
@@ -94,8 +99,10 @@ release 签名从 `android/key.properties` 引用（不入库、不含口令，�
 
 | 资源 | 用途 | 许可证 |
 |---|---|---|
-| [flutter_math_fork](https://pub.dev/packages/flutter_math_fork) 0.7.4 | 公式排版（自带 KaTeX 字体） | Apache-2.0 |
-| [image](https://pub.dev/packages/image) 4.9.1 | 二值化与 1-bit PNG 编码 | MIT |
+| [RaTeX](https://github.com/erweixin/RaTeX) 0.1.16（仅 `dev-kotlin`） | Kotlin/Canvas 原生公式排版（自带 KaTeX 字体） | MIT |
+| [Jetpack Compose](https://developer.android.com/compose)（仅 `dev-kotlin`） | 声明式 UI | Apache-2.0 |
+| [flutter_math_fork](https://pub.dev/packages/flutter_math_fork) 0.7.4（仅 `main`） | 公式排版（自带 KaTeX 字体） | Apache-2.0 |
+| [image](https://pub.dev/packages/image) 4.9.1（仅 `main`） | 二值化与 1-bit PNG 编码 | MIT |
 | [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc) | 正文中文 | OFL-1.1 |
 | [STIX Two Math](https://github.com/google/fonts/tree/main/ofl/stixtwomath) | 数学符号兜底 | OFL-1.1 |
 
