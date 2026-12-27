@@ -79,7 +79,19 @@ fun MistakePrintApp(activity: MainActivity) {
                 controller = controller,
                 onBack = { screen = Screen.Input },
                 onOpenImageStore = { screen = Screen.ImageStore },
+                onOpenFigureStore = { screen = Screen.FigureStore },
+                onOpenBtSelfTest = { screen = Screen.BtSelfTest },
                 onOpenDeveloper = { screen = Screen.DeveloperSettings },
+            )
+
+            Screen.FigureStore -> FigureStorePage(
+                activity = activity,
+                onBack = { screen = Screen.Settings },
+            )
+
+            Screen.BtSelfTest -> BtSelfTestPage(
+                activity = activity,
+                onBack = { screen = Screen.Settings },
             )
 
             Screen.DeveloperSettings -> DeveloperSettingsPage(
@@ -120,6 +132,8 @@ private sealed class Screen {
     object Settings : Screen()
     object DeveloperSettings : Screen()
     object ImageStore : Screen()
+    object FigureStore : Screen()
+    object BtSelfTest : Screen()
 }
 
 /** 统一页眉：返回键 + 标题 + 可选右侧操作。 */

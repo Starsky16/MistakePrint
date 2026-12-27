@@ -50,6 +50,8 @@ fun SettingsPage(
     controller: ProfileController,
     onBack: () -> Unit,
     onOpenImageStore: () -> Unit,
+    onOpenFigureStore: () -> Unit,
+    onOpenBtSelfTest: () -> Unit,
     onOpenDeveloper: () -> Unit,
 ) {
     val profile = rememberProfile(controller)
@@ -108,6 +110,18 @@ fun SettingsPage(
             Text(
                 "当前 ${profile.bodyFontPx.toInt()} 点（可在开发者模式调整）",
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+
+            SectionHeader("题图与直连打印")
+            SettingsRow(
+                title = "题图库",
+                subtitle = "函数图 / SVG / 相册导入，复制 [[figN]] 插入题干",
+                onClick = onOpenFigureStore,
+            )
+            SettingsRow(
+                title = "蓝牙直连自检（E3）",
+                subtitle = "SPP 帧诊断与细线测试图",
+                onClick = onOpenBtSelfTest,
             )
 
             SectionHeader("输出")
