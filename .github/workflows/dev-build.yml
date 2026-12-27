@@ -16,6 +16,10 @@ concurrency:
   group: dev-build
   cancel-in-progress: true
 
+# 与 ci.yml 一致：避免 D8 合并 dex 时因默认 512m 堆 OOM。
+env:
+  GRADLE_OPTS: "-Xmx4G -XX:MaxMetaspaceSize=1G -XX:+UseG1GC"
+
 permissions:
   contents: write
 
