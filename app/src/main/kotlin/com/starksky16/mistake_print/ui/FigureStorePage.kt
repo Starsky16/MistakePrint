@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -42,10 +43,10 @@ fun FigureStorePage(
     activity: MainActivity,
     onBack: () -> Unit,
     embedded: Boolean = false,
+    store: FigureStore = FigureStore(File(activity.filesDir, "figures")),
     onInsertText: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val store = remember { FigureStore(File(activity.filesDir, "figures")) }
     val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf(emptyList<FigureEntry>()) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -61,6 +62,9 @@ fun FigureStorePage(
     fun copyReference(entry: FigureEntry) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("题图引用", entry.reference))
+        if (onInsertText != null) {
+            onInsertText(entry.reference)
+        }
     }
 
     /** 从相册选图并导入题图库。 */
@@ -146,7 +150,9 @@ fun FigureStorePage(
                 items(entries, key = { it.id }) { entry ->
                     Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable { copyReference(entry) }
+                                .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
@@ -203,7 +209,7 @@ fun FigureStorePage(
 }
 
 @Composable
-private fun FunctionFigureDialog(onDismiss: () -> Unit, onConfirm: (FunctionFigure) -> Unit) {
+fun FunctionFigureDialog(onDismiss: () -> Unit, onConfirm: (FunctionFigure) -> Unit) {
     var expr by remember { mutableStateOf("x^2-2") }
     var xMin by remember { mutableStateOf("-6") }
     var xMax by remember { mutableStateOf("6") }

@@ -46,6 +46,7 @@ fun HomeShellPage(activity: MainActivity) {
     var pendingImage by remember { mutableStateOf<Pair<PrintImage, List<String>>?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var subPage by remember { mutableStateOf<String?>(null) }
+    val figureStore = remember { FigureStore(java.io.File(activity.filesDir, "figures")) }
 
     Scaffold(
         bottomBar = {
@@ -75,12 +76,14 @@ fun HomeShellPage(activity: MainActivity) {
             when (tab) {
                 0 -> PrintHomePage(
                     activity = activity,
+                    figureStore = figureStore,
                     onOpenGallery = { tab = 1; libraryEpoch++ },
                     onOpenEditor = { showEditor = true },
                 )
                 1 -> LibraryPage(
                     key = libraryEpoch,
                     activity = activity,
+                    figureStore = figureStore,
                     onEditorText = { text -> editorText = text; showEditor = true },
                 )
                 2 -> SettingsPage(
@@ -105,6 +108,7 @@ fun HomeShellPage(activity: MainActivity) {
                             pendingImage = image to notices
                         },
                         onBack = { showEditor = false },
+                        figureStore = figureStore,
                     )
                 }
             }
@@ -141,12 +145,14 @@ fun HomeShellPage(activity: MainActivity) {
 @Composable
 private fun PrintHomePage(
     activity: MainActivity,
+    figureStore: FigureStore,
     onOpenGallery: () -> Unit,
     onOpenEditor: () -> Unit,
 ) {
     val galleryStore = activity.galleryStore
-    val figureStore = remember { FigureStore(File(activity.filesDir, "figures")) }
     val scope = rememberCoroutineScope()
+    var showFunctionDialog by remember { mutableStateOf(false) }
+    var figureEpoch by remember { mutableIntStateOf(0) }
     var recent by remember { mutableStateOf<List<Map<String, Any?>>>(emptyList()) }
     var thumbs by remember { mutableStateOf<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap()) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -192,13 +198,7 @@ private fun PrintHomePage(
                     icon = Icons.Outlined.ShowChart,
                     title = "函数图像",
                     subtitle = "表达式现画",
-                    onClick = {
-                        val id = nextFigureId(figureStore.list())
-                        scope.launch {
-                            // 打开添加函数图对话框，默认入库；写题时用 [[figN]] 引用
-                            message = "已准备添加函数图，写题时用 [[$id]] 引用"
-                        }
-                    },
+                    onClick = { showFunctionDialog = true },
                 )
                 SecondaryCard(
                     modifier = Modifier.weight(1f),
@@ -271,6 +271,18 @@ private fun PrintHomePage(
             }
         }
     }
+    if (showFunctionDialog) {
+        FunctionFigureDialog(
+            onDismiss = { showFunctionDialog = false },
+            onConfirm = { figure ->
+                val id = nextFigureId(figureStore.list())
+                figureStore.save(FigureEntry(id, figure.label, FunctionSpec(figure)))
+                showFunctionDialog = false
+                figureEpoch++
+                message = "已存进题图库 $id，写题时用 [[$id]] 引用"
+            },
+        )
+    }
 }
 
 @Composable
@@ -313,6 +325,7 @@ private fun SecondaryCard(
 private fun LibraryPage(
     key: Int,
     activity: MainActivity,
+    figureStore: FigureStore,
     onEditorText: (String) -> Unit,
 ) {
     var subTab by remember(key) { mutableIntStateOf(0) }
@@ -327,6 +340,7 @@ private fun LibraryPage(
                     activity = activity,
                     onBack = {},
                     embedded = true,
+                    store = figureStore,
                     onInsertText = onEditorText,
                 )
                 1 -> ImageStorePage(

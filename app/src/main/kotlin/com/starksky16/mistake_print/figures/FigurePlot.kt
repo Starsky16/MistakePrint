@@ -165,7 +165,8 @@ private fun drawTicks(
     val half = style.tickLength / 2f
 
     var vx = ceil(figure.xMin / stepX) * stepX
-    while (vx <= figure.xMax + 1e-9) {
+    var guard = 0
+    while (vx <= figure.xMax + 1e-9 && guard++ < 200) {
         if (abs(vx) >= 1e-9 && hasXAxis) {
             val dx = project.toDx(vx)
             if (dx >= 0f && dx <= width) {
@@ -181,7 +182,8 @@ private fun drawTicks(
     }
 
     var vy = ceil(figure.yMin / stepY) * stepY
-    while (vy <= figure.yMax + 1e-9) {
+    guard = 0
+    while (vy <= figure.yMax + 1e-9 && guard++ < 200) {
         if (abs(vy) >= 1e-9 && hasYAxis) {
             val dy = project.toDy(vy)
             if (dy >= 0f && dy <= height) {

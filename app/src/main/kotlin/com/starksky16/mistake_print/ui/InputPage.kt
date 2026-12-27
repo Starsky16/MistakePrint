@@ -42,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.starksky16.mistake_print.domain.OutputMode
+import com.starksky16.mistake_print.figures.FigureStore
 import com.starksky16.mistake_print.domain.preprocess
 import com.starksky16.mistake_print.domain.tokenize
 import com.starksky16.mistake_print.render.OffscreenRenderException
@@ -66,6 +67,7 @@ fun InputPage(
     onImageReady: (PrintImage, List<String>) -> Unit,
     initialText: String = "",
     onBack: (() -> Unit)? = null,
+    figureStore: FigureStore,
 ) {
     var text by remember { mutableStateOf(initialText) }
     var prefs by remember { mutableStateOf(AppPrefs()) }
@@ -101,8 +103,13 @@ fun InputPage(
         stage = "准备"
         try {
             val image = withContext(Dispatchers.Default) {
+                val referenced = com.starksky16.mistake_print.domain.tokenize(prepared.text)
+                    .filter { it.kind == com.starksky16.mistake_print.domain.TokenKind.figure }
+                    .map { it.value }
+                val figures = figureStore.load(referenced)
+                val rasterBytes = figureStore.loadRasterBytes(figures)
                 val renderer = OffscreenRenderer(assets)
-                renderer.render(prepared.text, profile) { p ->
+                renderer.render(prepared.text, profile, figures, rasterBytes) { p ->
                     progress = p.progress
                     stage = p.stage
                 }
