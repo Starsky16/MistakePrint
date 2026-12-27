@@ -9,10 +9,11 @@ on:
     branches: [main, dev]
   workflow_dispatch:
 
-# 项目级 gradle.properties 已移除，CI 上 Gradle 默认 512m 堆会让 D8 合并 dex 时 OOM。
+# 项目级 gradle.properties 已移除；GRADLE_OPTS 里 -Xmx 只作用于客户端 JVM，
+# 必须用 -Dorg.gradle.jvmargs 才能把堆传给 Daemon，否则 D8 合并 dex 时 OOM。
 # ubuntu-latest 有 16GB 内存，这里给足堆；本机优化仍由 ~/.gradle/gradle.properties 维护。
 env:
-  GRADLE_OPTS: "-Xmx4G -XX:MaxMetaspaceSize=1G -XX:+UseG1GC"
+  GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4G -XX:MaxMetaspaceSize=1G -XX:+UseG1GC"
 
 permissions:
   contents: read
