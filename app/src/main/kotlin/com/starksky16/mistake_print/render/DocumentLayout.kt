@@ -7,6 +7,15 @@ import android.graphics.Typeface
 import com.starksky16.mistake_print.domain.Token
 import com.starksky16.mistake_print.domain.TokenKind
 import com.starksky16.mistake_print.domain.tokenize
+import com.starksky16.mistake_print.figures.FigureEntry
+import com.starksky16.mistake_print.figures.FunctionSpec
+import com.starksky16.mistake_print.figures.RasterSpec
+import com.starksky16.mistake_print.figures.SvgCanvasRenderer
+import com.starksky16.mistake_print.figures.SvgSpec
+import com.starksky16.mistake_print.figures.clampFigureHeight
+import com.starksky16.mistake_print.figures.drawFunctionPlot
+import com.starksky16.mistake_print.figures.figureDisplayWidth
+import com.starksky16.mistake_print.figures.plotHeight
 import com.starksky16.mistake_print.profiles.OversizeStrategy
 import com.starksky16.mistake_print.profiles.PaperProfile
 import io.ratex.DisplayList
@@ -28,6 +37,11 @@ object DocumentLayout {
         val text: String? = null,
         val latex: String? = null,
         val displayList: DisplayList? = null,
+        /** 题图块：独立成块，宽度与高度已在布局期算好。 */
+        val figure: FigureEntry? = null,
+        val figureWidthPx: Float = 0f,
+        val figureHeightPx: Float = 0f,
+        val rasterBytes: ByteArray? = null,
         val x: Float,
         val y: Float,
         val fontSizePx: Float,
@@ -51,6 +65,8 @@ object DocumentLayout {
         text: String,
         profile: PaperProfile,
         assets: AssetManager,
+        figures: Map<String, FigureEntry> = emptyMap(),
+        rasterBytes: Map<String, ByteArray> = emptyMap(),
     ): Result {
         val width = profile.printableDotsWidth.toFloat()
         val bodyPaint = bodyPaint(assets, profile.bodyFontPx.toFloat())
@@ -80,6 +96,38 @@ object DocumentLayout {
             }
 
             for (token in paragraph) {
+                if (token.kind == TokenKind.figure) {
+                    // 题图独立成块：先换行，按档案宽度与图源纵横比算高度，居中排布。
+                    newLine()
+                    val entry = figures[token.value]
+                    val figWidth = figureDisplayWidth(profile).toDouble()
+                    val figHeight = when (val spec = entry?.spec) {
+                        is FunctionSpec -> plotHeight(spec.figure, figWidth)
+                        is SvgSpec -> {
+                            val ratio = if (spec.width > 0 && spec.height > 0) spec.height.toDouble() / spec.width else 0.75
+                            clampFigureHeight(figWidth, figWidth * ratio)
+                        }
+                        is RasterSpec -> {
+                            val ratio = if (spec.width > 0 && spec.height > 0) spec.height.toDouble() / spec.width else 0.25
+                            clampFigureHeight(figWidth, figWidth * ratio)
+                        }
+                        else -> figWidth * 0.25
+                    }
+                    if (entry == null) warnings.add("缺少题图 ${token.value}，已用占位框代替")
+                    runs.add(
+                        Run(
+                            figure = entry,
+                            figureWidthPx = figWidth.toFloat(),
+                            figureHeightPx = figHeight.toFloat(),
+                            rasterBytes = rasterBytes[token.value],
+                            x = ((width - figWidth) / 2.0).coerceAtLeast(0.0).toFloat(),
+                            y = y,
+                            fontSizePx = profile.bodyFontPx.toFloat(),
+                        )
+                    )
+                    y += figHeight.toFloat()
+                    continue
+                }
                 if (token.kind == TokenKind.text) {
                     val lines = token.value.split('\n')
                     for (i in lines.indices) {
@@ -148,7 +196,7 @@ object DocumentLayout {
         val blocks = mutableListOf<List<Token>>()
         var paragraph = mutableListOf<Token>()
         for (token in tokenize(text)) {
-            if (token.kind == TokenKind.blockMath) {
+            if (token.kind == TokenKind.blockMath || token.kind == TokenKind.figure) {
                 if (paragraph.isNotEmpty()) {
                     blocks.add(paragraph)
                     paragraph = mutableListOf()
@@ -173,8 +221,8 @@ object DocumentLayout {
 
         if (blocks.size > 1) y += gap * (blocks.size - 1)
         for (block in blocks) {
-            val isBlockMath = block.size == 1 && block[0].kind == TokenKind.blockMath
-            flushParagraph(block, alignCenter = isBlockMath)
+            val isBlock = block.size == 1 && (block[0].kind == TokenKind.blockMath || block[0].kind == TokenKind.figure)
+            flushParagraph(block, alignCenter = isBlock)
             if (blocks.size > 1) y += gap
         }
 
@@ -195,6 +243,17 @@ object DocumentLayout {
         letterSpacing = 0f
     }
 
+    /** 缺图占位：细边框矩形，不挤占正文。 */
+    private fun drawFigurePlaceholder(canvas: android.graphics.Canvas, w: Float, h: Float) {
+        canvas.drawColor(PAPER_WHITE)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = INK
+            strokeWidth = com.starksky16.mistake_print.figures.kFigurePlotStyle.axisWidth
+            style = Paint.Style.STROKE
+        }
+        canvas.drawRect(0.5f, 0.5f, w - 0.5f, h - 0.5f, p)
+    }
+
     /** 在 Canvas 上绘制一份布局结果；超采样倍率由调用方通过 matrix 预先缩放。 */
     fun draw(
         canvas: android.graphics.Canvas,
@@ -204,7 +263,38 @@ object DocumentLayout {
         canvas.drawColor(PAPER_WHITE)
         val bodyPaints = mutableMapOf<Float, Paint>()
         for (run in result.runs) {
-            if (run.text != null) {
+            if (run.figure != null) {
+                val saved = canvas.save()
+                try {
+                    canvas.translate(run.x, run.y)
+                    val w = run.figureWidthPx
+                    val h = run.figureHeightPx
+                    when (val spec = run.figure.spec) {
+                        is FunctionSpec -> drawFunctionPlot(canvas, spec.figure, w, h, assets)
+                        is SvgSpec -> SvgCanvasRenderer.draw(canvas, spec.source, w, h, assets)
+                        is RasterSpec -> {
+                            val bytes = run.rasterBytes
+                            val bitmap = if (bytes != null) {
+                                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            } else null
+                            if (bitmap != null) {
+                                canvas.drawColor(PAPER_WHITE)
+                                val dst = android.graphics.RectF(0f, 0f, w, h)
+                                val scale = minOf(w / bitmap.width, h / bitmap.height)
+                                val dw = bitmap.width * scale
+                                val dh = bitmap.height * scale
+                                dst.set((w - dw) / 2f, (h - dh) / 2f, (w + dw) / 2f, (h + dh) / 2f)
+                                val p = Paint(Paint.FILTER_BITMAP_FLAG).apply { isFilterBitmap = false }
+                                canvas.drawBitmap(bitmap, null, dst, p)
+                            } else {
+                                drawFigurePlaceholder(canvas, w, h)
+                            }
+                        }
+                    }
+                } finally {
+                    canvas.restoreToCount(saved)
+                }
+            } else if (run.text != null) {
                 val paint = bodyPaints.getOrPut(run.fontSizePx) {
                     bodyPaint(assets, run.fontSizePx)
                 }

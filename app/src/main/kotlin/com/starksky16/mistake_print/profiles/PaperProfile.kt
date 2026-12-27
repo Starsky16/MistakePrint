@@ -3,6 +3,15 @@ package com.starksky16.mistake_print.profiles
 import com.starksky16.mistake_print.render.raster.kStrictThreshold
 import com.starksky16.mistake_print.render.raster.kStructureRunLength
 
+/** 题图显示宽度的出厂默认值（打印点）：384 点版心的约 2/3。 */
+const val kDefaultFigureDisplayWidthPx: Int = 260
+
+/** 题图显示宽度的绝对下限（打印点）；挡住手改坏档。 */
+const val kMinFigureDisplayWidthPx: Int = 64
+
+/** 题图显示宽度的绝对上限（打印点）；覆盖 P2 版心的大部分，但不让图铺满整行。 */
+const val kMaxFigureDisplayWidthPx: Int = 512
+
 /** 超宽公式的处理策略（计划 §5.5 / Q9）。 */
 enum class OversizeStrategy {
     /** 先用 TeX 规则断行，仍超宽才整体缩放。 */
@@ -65,6 +74,8 @@ data class PaperProfile(
     val columns: Int,
     /** 历史字段：校准向导已移除，保留仅为兼容旧档案，不再有写入路径。 */
     val isCalibrated: Boolean,
+    /** 题图显示宽度（打印点）。图在版式里独立成块，宽度不得超 printableDotsWidth。 */
+    val figureDisplayWidthPx: Int = kDefaultFigureDisplayWidthPx,
 ) {
     /** 逐字段派生一份新档案（设置页写回与档位展开都靠它落地）。 */
     fun copyWith(
@@ -88,6 +99,7 @@ data class PaperProfile(
         oversizeStrategy: OversizeStrategy? = null,
         columns: Int? = null,
         isCalibrated: Boolean? = null,
+        figureDisplayWidthPx: Int? = null,
     ): PaperProfile = PaperProfile(
         id = id ?: this.id,
         name = name ?: this.name,
@@ -109,6 +121,7 @@ data class PaperProfile(
         oversizeStrategy = oversizeStrategy ?: this.oversizeStrategy,
         columns = columns ?: this.columns,
         isCalibrated = isCalibrated ?: this.isCalibrated,
+        figureDisplayWidthPx = figureDisplayWidthPx ?: this.figureDisplayWidthPx,
     )
 }
 

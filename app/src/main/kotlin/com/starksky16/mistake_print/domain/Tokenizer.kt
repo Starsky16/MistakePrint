@@ -6,6 +6,9 @@ class FormatException(message: String) : IllegalArgumentException(message)
 /** 可转义字符：`\$` `\\` `\{` `\}` 输出字面量，不改变状态（计划 §5.1）。 */
 private val escapable: Set<Char> = setOf('$', '\\', '{', '}')
 
+/** 题图引用：`[[figN]]`，优先于一切定界符判断。 */
+private val figurePattern = Regex("^\\[\\[(fig[0-9A-Za-z_-]+)\\]\\]")
+
 /** 把题干文本切成 `text` / `inlineMath` / `blockMath` 三类单元。
  *
  * 纯函数：不做 IO、不依赖 Flutter，可脱离渲染单独测试。
@@ -37,6 +40,17 @@ object Tokenizer {
         var i = 0
         while (i < input.length) {
             val ch = input[i]
+
+            // 0) 题图引用优先：`[[fig1]]` 整体吃掉，里面的 `[` `]` 不再参与别的判断。
+            if (ch == '[' && input.startsWith("[[", i)) {
+                val match = figurePattern.find(input.substring(i))
+                if (match != null) {
+                    flush()
+                    tokens.add(Token(TokenKind.figure, match.groupValues[1]))
+                    i += match.range.last + 1
+                    continue
+                }
+            }
 
             // 1) 转义：优先于一切定界符判断。
             if (ch == '\\' &&

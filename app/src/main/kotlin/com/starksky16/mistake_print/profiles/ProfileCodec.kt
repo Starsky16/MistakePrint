@@ -34,6 +34,7 @@ fun encodeProfileJson(profile: PaperProfile): String {
     obj.put("oversizeStrategy", strategyName(profile.oversizeStrategy))
     obj.put("columns", profile.columns)
     obj.put("isCalibrated", profile.isCalibrated)
+    obj.put("figureDisplayWidthPx", profile.figureDisplayWidthPx)
     return obj.toString()
 }
 
@@ -90,6 +91,8 @@ fun decodeProfileJson(source: String): PaperProfile? {
         oversizeStrategy = oversizeStrategyField(raw, "oversizeStrategy", fallback),
         columns = intField(raw, "columns", fallback.columns),
         isCalibrated = boolField(raw, "isCalibrated", fallback.isCalibrated),
+        figureDisplayWidthPx = intField(raw, "figureDisplayWidthPx", fallback.figureDisplayWidthPx)
+            .coerceIn(kMinFigureDisplayWidthPx, kMaxFigureDisplayWidthPx),
     )
 }
 

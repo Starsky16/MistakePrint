@@ -165,6 +165,25 @@ class TokenizerTest {
     }
 
     @Test
+    fun `题图引用独立成块且优先于定界符`() {
+        val tokens = tokenize("如图 [[fig1]] 与 " + '$' + "x^2" + '$' + " 以及 [[fig_2]]")
+        assertEquals(
+            listOf(
+                TokenKind.text,
+                TokenKind.figure,
+                TokenKind.text,
+                TokenKind.inlineMath,
+                TokenKind.text,
+                TokenKind.figure,
+            ),
+            tokens.map { it.kind },
+        )
+        assertEquals("fig1", tokens[1].value)
+        assertEquals("fig_2", tokens[5].value)
+        assertFalse(tokens[1].isMath)
+    }
+
+    @Test
     fun `多段混排顺序正确`() {
         val tokens = tokenize("前 " + '$' + "a" + '$' + " 中 \$\$b\$\$ 后")
         assertEquals(

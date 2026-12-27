@@ -127,6 +127,17 @@ class ProfileCodecTest {
     }
 
     @Test
+    fun 题图显示宽度往返与脏值夹紧() {
+        val custom = kPaperangP1Default.copyWith(figureDisplayWidthPx = 300)
+        assertEquals(300, decodeProfileJson(encodeProfileJson(custom))!!.figureDisplayWidthPx)
+        // 旧档案缺字段时回落默认 260
+        assertEquals(kDefaultFigureDisplayWidthPx, decodeProfileJson("""{"version":$kProfileFormatVersion}""")!!.figureDisplayWidthPx)
+        // 手改坏档被夹进 [64, 512]
+        assertEquals(64, decodeProfileJson("""{"version":$kProfileFormatVersion,"figureDisplayWidthPx":-5}""")!!.figureDisplayWidthPx)
+        assertEquals(512, decodeProfileJson("""{"version":$kProfileFormatVersion,"figureDisplayWidthPx":100000}""")!!.figureDisplayWidthPx)
+    }
+
+    @Test
     fun P2P2S预设往返一致() {
         // 宽度 576、dpi 300、字号 27/35 不被回落
         for (preset in listOf(kPaperangP2Default, kPaperangP2SDefault)) {

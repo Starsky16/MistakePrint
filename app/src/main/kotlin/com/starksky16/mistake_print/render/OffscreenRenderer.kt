@@ -4,6 +4,7 @@ import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import com.starksky16.mistake_print.figures.FigureEntry
 import com.starksky16.mistake_print.profiles.PaperProfile
 import com.starksky16.mistake_print.render.raster.RawCapture
 import com.starksky16.mistake_print.render.raster.binarize
@@ -44,6 +45,8 @@ class OffscreenRenderer(private val assets: AssetManager) {
     fun render(
         text: String,
         profile: PaperProfile,
+        figures: Map<String, FigureEntry> = emptyMap(),
+        rasterBytes: Map<String, ByteArray> = emptyMap(),
         onProgress: ((RenderProgress) -> Unit)? = null,
     ): PrintImage {
         require(text.length <= MAX_INPUT_CHARS) {
@@ -53,7 +56,7 @@ class OffscreenRenderer(private val assets: AssetManager) {
         onProgress?.invoke(RenderProgress(0.05, "准备"))
 
         onProgress?.invoke(RenderProgress(0.10, "排版"))
-        val layout = DocumentLayout.layout(text, profile, assets)
+        val layout = DocumentLayout.layout(text, profile, assets, figures, rasterBytes)
         if (layout.heightDots > MAX_OUTPUT_HEIGHT_DOTS) {
             throw OffscreenRenderException(
                 "内容高度 ${layout.heightDots} 点超过上限 $MAX_OUTPUT_HEIGHT_DOTS 点，请拆分题目"
